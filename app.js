@@ -1,6 +1,10 @@
-import { renderVoucherToCanvas, formatMoney, formatDisplayDate } from './voucher-renderer.js';
+import {
+  renderVoucherToCanvas,
+  formatTHB,
+  formatMMK,
+  formatDisplayDate,
+} from './voucher-renderer.js';
 
-const DEFAULT_NOTES = 'Kpay 09404020208 (Phyo Thiha Kyaw)';
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -11,8 +15,10 @@ const headerSubtitle = document.getElementById('header-subtitle');
 const stepTabs = document.getElementById('step-tabs');
 const tabDetails = document.getElementById('tab-details');
 const tabItems = document.getElementById('tab-items');
+const tabExtras = document.getElementById('tab-extras');
 const detailsView = document.getElementById('details-view');
 const itemsView = document.getElementById('items-view');
+const extrasView = document.getElementById('extras-view');
 const previewView = document.getElementById('preview-view');
 const invoiceForm = document.getElementById('invoice-form');
 
@@ -36,43 +42,41 @@ const addedItemsList = document.getElementById('added-items-list');
 const draftDescEl = document.getElementById('draft-desc');
 const draftQtyEl = document.getElementById('draft-qty');
 const draftRateEl = document.getElementById('draft-rate');
-const draftRateLabel = document.getElementById('draft-rate-label');
 const draftKgEl = document.getElementById('draft-kg');
 const draftLineTotalEl = document.getElementById('draft-line-total');
 const modeKgBtn = document.getElementById('mode-kg-btn');
 const modeQtyBtn = document.getElementById('mode-qty-btn');
 const addItemBtn = document.getElementById('add-item-btn');
+const step2SubtotalValue = document.getElementById('step2-subtotal-value');
+const nextToExtrasBtn = document.getElementById('next-to-extras-btn');
 
-// Extras & Totals
-const adjustmentsEl = document.getElementById('adjustments');
+// Step 3 Extras, Totals & Notes
 const exchangeRateEl = document.getElementById('exchange-rate');
 const doorToDoorEl = document.getElementById('door-to-door');
+const discountLabel = document.getElementById('discount-label');
+const discountInputEl = document.getElementById('discount-input');
 const paymentNotesEl = document.getElementById('payment-notes');
 const signNameEl = document.getElementById('sign-name');
 
 const bdSubtotal = document.getElementById('bd-subtotal');
-const bdAdjRow = document.getElementById('bd-adj-row');
-const bdAdj = document.getElementById('bd-adj');
 const bdFxRow = document.getElementById('bd-fx-row');
 const bdFx = document.getElementById('bd-fx');
 const bdDtdRow = document.getElementById('bd-dtd-row');
 const bdDtd = document.getElementById('bd-dtd');
-const bdTotal = document.getElementById('bd-total');
-const dockTotalValue = document.getElementById('dock-total-value');
+const bdDiscRow = document.getElementById('bd-disc-row');
+const bdDisc = document.getElementById('bd-disc');
+const bdTotalMain = document.getElementById('bd-total-main');
+const bdTotalSub = document.getElementById('bd-total-sub');
+const dockTotalMain = document.getElementById('dock-total-main');
+const dockTotalSub = document.getElementById('dock-total-sub');
 
-// Preview & Header Actions
-const resetBtn = document.getElementById('reset-btn');
-const installBtn = document.getElementById('install-btn');
-const installDialog = document.getElementById('install-dialog');
-const closeInstallDialog = document.getElementById('close-install-dialog');
-const backToItemsBtn = document.getElementById('back-to-items-btn');
-const backToDetailsBtn = document.getElementById('back-to-details-btn');
+// Step 4 Preview Actions
+const backToExtrasBtn = document.getElementById('back-to-extras-btn');
 const newVoucherBtn = document.getElementById('new-voucher-btn');
 const voucherCanvas = document.getElementById('voucher-canvas');
 const voucherPreviewImg = document.getElementById('voucher-preview-img');
 const printVoucherImg = document.getElementById('print-voucher-img');
 const shareBtn = document.getElementById('share-btn');
-const saveBtn = document.getElementById('save-btn');
 const copyBtn = document.getElementById('copy-btn');
 const printBtn = document.getElementById('print-btn');
 const toastEl = document.getElementById('toast');
@@ -88,21 +92,20 @@ const calNextBtn = document.getElementById('cal-next-btn');
 const calMonthLabel = document.getElementById('cal-month-label');
 const calendarDaysEl = document.getElementById('calendar-days');
 
-// App State (Stateless — fresh on every load)
+// State (Stateless — starts fresh each time)
 let submittedDate = '';
 let dueDate = '';
 let draftMode = 'kg';
 let addedItems = [];
 let nextItemId = 1;
 
-let activeCalTarget = 'submitted'; // 'submitted' | 'due'
+let activeCalTarget = 'submitted';
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 
 let latestVoucherBlob = null;
 let latestVoucherDataUrl = null;
 let latestFilename = 'SK-Invoice.png';
-let deferredInstallPrompt = null;
 let toastTimer = null;
 
 function todayISO() {
@@ -120,16 +123,6 @@ function parseNum(val) {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
-function getCurrency() {
-  const checked = invoiceForm.querySelector('input[name="currency"]:checked');
-  return checked ? checked.value : 'THB';
-}
-
-function getAdjSign() {
-  const checked = invoiceForm.querySelector('input[name="adjSign"]:checked');
-  return checked ? checked.value : '-';
-}
-
 function showToast(message) {
   toastEl.textContent = message;
   toastEl.hidden = false;
@@ -139,26 +132,55 @@ function showToast(message) {
   }, 2500);
 }
 
+/**
+ * Formats Batch Order to always start with "SK " (e.g. "033" -> "SK 033", "SK 033" -> "SK 033").
+ */
+function formatBatchOrder(raw) {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return '';
+  const withoutPrefix = cleaned.replace(/^sk\s*/i, '').trim();
+  return withoutPrefix ? `SK ${withoutPrefix}` : 'SK';
+}
+
+/**
+ * Formats Invoice # with automatic /YY suffix from current year (e.g. "0877" -> "0877/26", in 2027 -> "0877/27").
+ */
+function formatInvoiceNumber(raw) {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return '';
+  if (/\/\d{2,4}$/.test(cleaned)) return cleaned;
+  const yearSuffix = String(new Date().getFullYear()).slice(-2);
+  return `${cleaned}/${yearSuffix}`;
+}
+
 // =========================================================
-// VIEW NAVIGATION (Details -> Items & Total -> Preview)
+// VIEW NAVIGATION (Details -> Items -> Total -> Preview)
 // =========================================================
 function setActiveView(view) {
   detailsView.hidden = view !== 'details';
   itemsView.hidden = view !== 'items';
+  extrasView.hidden = view !== 'extras';
   previewView.hidden = view !== 'preview';
   stepTabs.hidden = view === 'preview';
 
-  tabDetails.classList.toggle('is-active', view === 'details');
-  tabItems.classList.toggle('is-active', view === 'items');
-  if (view === 'details') {
-    tabDetails.setAttribute('aria-current', 'step');
-    tabItems.removeAttribute('aria-current');
-    headerSubtitle.textContent = 'Step 1 of 2 · Details';
-  } else if (view === 'items') {
-    tabItems.setAttribute('aria-current', 'step');
-    tabDetails.removeAttribute('aria-current');
-    headerSubtitle.textContent = 'Step 2 of 2 · Items & Total';
-  } else {
+  const tabs = [
+    { el: tabDetails, key: 'details', sub: 'Step 1 of 3 · Details' },
+    { el: tabItems, key: 'items', sub: 'Step 2 of 3 · Items' },
+    { el: tabExtras, key: 'extras', sub: 'Step 3 of 3 · Total & Notes' },
+  ];
+
+  tabs.forEach(({ el, key, sub }) => {
+    const active = view === key;
+    el.classList.toggle('is-active', active);
+    if (active) {
+      el.setAttribute('aria-current', 'step');
+      headerSubtitle.textContent = sub;
+    } else {
+      el.removeAttribute('aria-current');
+    }
+  });
+
+  if (view === 'preview') {
     headerSubtitle.textContent = 'Voucher Ready';
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -188,8 +210,7 @@ function renderCalendarGrid() {
   const selected = activeCalTarget === 'submitted' ? submittedDate : dueDate;
 
   for (let i = 0; i < firstWeekday; i++) {
-    const empty = document.createElement('div');
-    calendarDaysEl.appendChild(empty);
+    calendarDaysEl.appendChild(document.createElement('div'));
   }
 
   for (let d = 1; d <= totalDays; d++) {
@@ -226,14 +247,14 @@ function openCalendar(target) {
   const currentIso = (target === 'submitted' ? submittedDate : dueDate) || todayISO();
   const [y, m] = currentIso.split('-').map(Number);
   calYear = y || new Date().getFullYear();
-  calMonth = (m ? m - 1 : new Date().getMonth());
+  calMonth = m ? m - 1 : new Date().getMonth();
 
   renderCalendarGrid();
   calendarDialog.showModal();
 }
 
 // =========================================================
-// DRAFT ITEM & LIVE CALCULATIONS
+// ITEMS & AUTOMATIC THB / MMK TOTALS ENGINE
 // =========================================================
 function getDraftItem() {
   const description = draftDescEl.value.trim();
@@ -271,31 +292,38 @@ function getEffectiveItems() {
 }
 
 function computeTotals() {
-  const currency = getCurrency();
-  const adjSign = getAdjSign();
   const effectiveItems = getEffectiveItems();
-  const subtotal = effectiveItems.reduce((sum, item) => sum + item.lineTotal, 0);
-  const adjustments = parseNum(adjustmentsEl.value);
+  const subtotalTHB = effectiveItems.reduce((sum, item) => sum + item.lineTotal, 0);
   const exchangeRate = parseNum(exchangeRateEl.value);
-  const doorToDoor = parseNum(doorToDoorEl.value);
+  const doorToDoorMMK = parseNum(doorToDoorEl.value);
+  const discount = parseNum(discountInputEl.value);
+  const hasExchange = exchangeRate > 0;
 
-  const afterAdj = adjSign === '+' ? subtotal + adjustments : Math.max(0, subtotal - adjustments);
-  const afterFx = exchangeRate > 0 ? afterAdj * exchangeRate : afterAdj;
-  const finalTotal = afterFx + doorToDoor;
+  let finalTHB = 0;
+  let finalMMK = 0;
+
+  if (hasExchange) {
+    // Exchange rate added: subtotal converts to MMK, Door to Door (MMK) added, Discount (MMK) deducted
+    const convertedMMK = subtotalTHB * exchangeRate;
+    finalMMK = Math.max(0, convertedMMK + doorToDoorMMK - discount);
+  } else {
+    // No exchange rate: Subtotal - Discount in THB; Door to Door shown on 2nd line in MMK
+    finalTHB = Math.max(0, subtotalTHB - discount);
+    finalMMK = doorToDoorMMK;
+  }
 
   return {
-    currency,
-    adjSign,
-    subtotal,
-    adjustments,
+    subtotalTHB,
     exchangeRate,
-    doorToDoor,
-    finalTotal,
+    hasExchange,
+    doorToDoorMMK,
+    discount,
+    finalTHB,
+    finalMMK,
   };
 }
 
 function renderAddedItems() {
-  const currency = getCurrency();
   if (addedItems.length === 0) {
     addedItemsCard.hidden = true;
     addedItemsList.innerHTML = '';
@@ -305,7 +333,7 @@ function renderAddedItems() {
   addedItemsCard.hidden = false;
   addedItemsCount.textContent = `Added Items (${addedItems.length})`;
   const addedSub = addedItems.reduce((sum, it) => sum + it.lineTotal, 0);
-  itemsSubtotalPill.textContent = formatMoney(addedSub, currency);
+  itemsSubtotalPill.textContent = formatTHB(addedSub);
 
   addedItemsList.innerHTML = '';
   addedItems.forEach((item, idx) => {
@@ -321,10 +349,10 @@ function renderAddedItems() {
 
     const meta = document.createElement('span');
     meta.className = 'added-item-meta';
-    const formula = item.mode === 'qty'
-      ? `${item.qty} qty × ${formatMoney(item.rate, currency)}`
-      : `${item.kg.toFixed(2)} kg × ${formatMoney(item.rate, currency)}`;
-    meta.textContent = formula;
+    meta.textContent =
+      item.mode === 'qty'
+        ? `${item.qty} qty × ${formatTHB(item.rate)}`
+        : `${item.kg.toFixed(2)} kg × ${formatTHB(item.rate)}`;
 
     info.append(desc, meta);
 
@@ -333,7 +361,7 @@ function renderAddedItems() {
 
     const totalEl = document.createElement('span');
     totalEl.className = 'added-item-total';
-    totalEl.textContent = formatMoney(item.lineTotal, currency);
+    totalEl.textContent = formatTHB(item.lineTotal);
 
     const rmBtn = document.createElement('button');
     rmBtn.type = 'button';
@@ -356,37 +384,59 @@ function updateLiveTotals() {
   const t = computeTotals();
   const draft = getDraftItem();
 
-  draftRateLabel.textContent = t.currency === 'MMK' ? 'Rate (Ks)' : 'Rate (฿)';
-  draftLineTotalEl.textContent = formatMoney(draft.lineTotal, t.currency);
-  bdSubtotal.textContent = formatMoney(t.subtotal, t.currency);
+  draftLineTotalEl.textContent = formatTHB(draft.lineTotal);
+  step2SubtotalValue.textContent = formatTHB(t.subtotalTHB);
+  bdSubtotal.textContent = formatTHB(t.subtotalTHB);
 
-  if (t.adjustments > 0) {
-    bdAdjRow.hidden = false;
-    bdAdj.textContent = `${t.adjSign === '+' ? '+' : '−'} ${formatMoney(t.adjustments, t.currency)}`;
-  } else {
-    bdAdjRow.hidden = true;
-  }
+  // Update Discount label currency dynamically
+  discountLabel.textContent = t.hasExchange
+    ? 'Discount (Ks MMK · Optional)'
+    : 'Discount (฿ THB · Optional)';
 
-  if (t.exchangeRate > 0) {
+  if (t.hasExchange) {
     bdFxRow.hidden = false;
     bdFx.textContent = `× ${t.exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}`;
   } else {
     bdFxRow.hidden = true;
   }
 
-  if (t.doorToDoor > 0) {
+  if (t.doorToDoorMMK > 0) {
     bdDtdRow.hidden = false;
-    bdDtd.textContent = `+ ${formatMoney(t.doorToDoor, t.currency)}`;
+    bdDtd.textContent = `+ ${formatMMK(t.doorToDoorMMK)}`;
   } else {
     bdDtdRow.hidden = true;
   }
 
-  const formattedFinal = formatMoney(t.finalTotal, t.currency);
-  bdTotal.textContent = formattedFinal;
-  dockTotalValue.textContent = formattedFinal;
+  if (t.discount > 0) {
+    bdDiscRow.hidden = false;
+    bdDisc.textContent = t.hasExchange
+      ? `− ${formatMMK(t.discount)}`
+      : `− ${formatTHB(t.discount)}`;
+  } else {
+    bdDiscRow.hidden = true;
+  }
 
-  if (addedItems.length > 0) {
-    renderAddedItems();
+  // Final total lines
+  if (t.hasExchange) {
+    const mmkText = formatMMK(t.finalMMK);
+    bdTotalMain.textContent = mmkText;
+    bdTotalSub.hidden = true;
+    dockTotalMain.textContent = mmkText;
+    dockTotalSub.hidden = true;
+  } else {
+    const thbText = formatTHB(t.finalTHB);
+    bdTotalMain.textContent = thbText;
+    dockTotalMain.textContent = thbText;
+    if (t.doorToDoorMMK > 0) {
+      const dtdLine = `+ ${formatMMK(t.doorToDoorMMK)}`;
+      bdTotalSub.textContent = dtdLine;
+      bdTotalSub.hidden = false;
+      dockTotalSub.textContent = dtdLine;
+      dockTotalSub.hidden = false;
+    } else {
+      bdTotalSub.hidden = true;
+      dockTotalSub.hidden = true;
+    }
   }
 }
 
@@ -429,7 +479,7 @@ function resetForm() {
   invoiceForm.reset();
   submittedDate = todayISO();
   dueDate = '';
-  paymentNotesEl.value = DEFAULT_NOTES;
+  paymentNotesEl.value = '';
   signNameEl.value = '';
   addedItems = [];
   clearDraftInputs();
@@ -448,17 +498,19 @@ function sanitizeFilenamePart(str) {
 async function generateAndShowVoucher() {
   const totals = computeTotals();
   const effectiveItems = getEffectiveItems();
-  const finalItems = effectiveItems.length > 0
-    ? effectiveItems
-    : [{ description: 'Cargo Item', qty: 1, rate: 0, kg: 0, mode: 'kg', lineTotal: 0 }];
+  const finalItems =
+    effectiveItems.length > 0
+      ? effectiveItems
+      : [{ description: 'Cargo Item', qty: 1, rate: 0, kg: 0, mode: 'kg', lineTotal: 0 }];
+
+  const formattedInvoice = formatInvoiceNumber(invoiceNoEl.value);
+  const formattedBatch = formatBatchOrder(batchOrderEl.value);
 
   const data = {
-    currency: totals.currency,
-    adjSign: totals.adjSign,
     customerName: customerNameEl.value.trim(),
     address: customerAddressEl.value.trim(),
-    batchOrder: batchOrderEl.value.trim(),
-    invoiceNo: invoiceNoEl.value.trim(),
+    batchOrder: formattedBatch,
+    invoiceNo: formattedInvoice,
     submittedDate,
     dueDate,
     items: finalItems,
@@ -467,7 +519,7 @@ async function generateAndShowVoucher() {
     totals,
   };
 
-  const invPart = sanitizeFilenamePart(data.invoiceNo) || sanitizeFilenamePart(data.customerName) || todayISO();
+  const invPart = sanitizeFilenamePart(formattedInvoice) || sanitizeFilenamePart(data.customerName) || todayISO();
   latestFilename = `SK-Invoice-${invPart}.png`;
 
   const { blob, dataUrl } = await renderVoucherToCanvas(voucherCanvas, data);
@@ -485,9 +537,10 @@ async function generateAndShowVoucher() {
 // =========================================================
 tabDetails.addEventListener('click', () => setActiveView('details'));
 tabItems.addEventListener('click', () => setActiveView('items'));
+tabExtras.addEventListener('click', () => setActiveView('extras'));
 nextToItemsBtn.addEventListener('click', () => setActiveView('items'));
-backToItemsBtn.addEventListener('click', () => setActiveView('items'));
-backToDetailsBtn.addEventListener('click', () => setActiveView('details'));
+nextToExtrasBtn.addEventListener('click', () => setActiveView('extras'));
+backToExtrasBtn.addEventListener('click', () => setActiveView('extras'));
 
 submittedDateBtn.addEventListener('click', () => openCalendar('submitted'));
 dueDateBtn.addEventListener('click', () => openCalendar('due'));
@@ -534,7 +587,7 @@ calendarDialog.addEventListener('click', (e) => {
   if (e.target === calendarDialog) calendarDialog.close();
 });
 
-// Stepper +/- Buttons (Eagle Plastic Tactile UX)
+// Stepper +/- Buttons
 document.querySelectorAll('[data-stepper]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const field = btn.dataset.stepper;
@@ -547,8 +600,8 @@ document.querySelectorAll('[data-stepper]').forEach((btn) => {
   });
 });
 
-// Auto-select numeric input on focus for instant one-hand overwrite
-[draftQtyEl, draftRateEl, draftKgEl, adjustmentsEl, exchangeRateEl, doorToDoorEl].forEach((el) => {
+// Auto-select numeric input on focus
+[draftQtyEl, draftRateEl, draftKgEl, exchangeRateEl, doorToDoorEl, discountInputEl].forEach((el) => {
   el.addEventListener('focus', () => el.select());
   el.addEventListener('input', updateLiveTotals);
 });
@@ -571,21 +624,9 @@ modeQtyBtn.addEventListener('click', () => {
 
 addItemBtn.addEventListener('click', commitDraftItem);
 
-invoiceForm.addEventListener('change', (e) => {
-  if (e.target.name === 'currency' || e.target.name === 'adjSign') {
-    updateLiveTotals();
-  }
-});
-
 invoiceForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   await generateAndShowVoucher();
-});
-
-resetBtn.addEventListener('click', () => {
-  resetForm();
-  setActiveView('details');
-  showToast('Form cleared');
 });
 
 newVoucherBtn.addEventListener('click', () => {
@@ -594,7 +635,7 @@ newVoucherBtn.addEventListener('click', () => {
   showToast('Ready for a new voucher');
 });
 
-// Share / Save / Copy / Print
+// Share / Copy / Print
 shareBtn.addEventListener('click', async () => {
   if (!latestVoucherBlob) return;
   const file = new File([latestVoucherBlob], latestFilename, { type: 'image/png' });
@@ -603,7 +644,7 @@ shareBtn.addEventListener('click', async () => {
     try {
       await navigator.share({
         files: [file],
-        title: `SK Cargo Invoice ${invoiceNoEl.value.trim() || ''}`.trim(),
+        title: `SK Cargo Invoice ${formatInvoiceNumber(invoiceNoEl.value)}`.trim(),
         text: customerNameEl.value.trim()
           ? `SK Cargo Invoice for ${customerNameEl.value.trim()}`
           : 'SK Cargo Invoice Voucher',
@@ -614,23 +655,16 @@ shareBtn.addEventListener('click', async () => {
     }
   }
 
-  triggerDownload();
-  showToast('Image saved — ready to share');
-});
-
-function triggerDownload() {
-  if (!latestVoucherDataUrl) return;
-  const a = document.createElement('a');
-  a.href = latestVoucherDataUrl;
-  a.download = latestFilename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
-
-saveBtn.addEventListener('click', () => {
-  triggerDownload();
-  showToast(`Saved ${latestFilename}`);
+  // Fallback if Web Share API with files is unavailable
+  if (latestVoucherDataUrl) {
+    const a = document.createElement('a');
+    a.href = latestVoucherDataUrl;
+    a.download = latestFilename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('Voucher downloaded — ready to share');
+  }
 });
 
 copyBtn.addEventListener('click', async () => {
@@ -646,60 +680,11 @@ copyBtn.addEventListener('click', async () => {
       // Fallback below
     }
   }
-  showToast('Copy not supported here — use Share or Save PNG');
+  showToast('Copy not supported here — use Share');
 });
 
 printBtn.addEventListener('click', () => {
   window.print();
-});
-
-// =========================================================
-// PWA INSTALL PROMPT & SERVICE WORKER
-// =========================================================
-function isStandalone() {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.navigator.standalone === true
-  );
-}
-
-function isIOS() {
-  return (
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  );
-}
-
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  if (!isStandalone()) installBtn.hidden = false;
-});
-
-window.addEventListener('appinstalled', () => {
-  deferredInstallPrompt = null;
-  installBtn.hidden = true;
-  showToast('App installed!');
-});
-
-if (!isStandalone() && isIOS()) {
-  installBtn.hidden = false;
-}
-
-installBtn.addEventListener('click', async () => {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    installBtn.hidden = true;
-  } else {
-    installDialog.showModal();
-  }
-});
-
-closeInstallDialog.addEventListener('click', () => installDialog.close());
-installDialog.addEventListener('click', (e) => {
-  if (e.target === installDialog) installDialog.close();
 });
 
 if ('serviceWorker' in navigator) {

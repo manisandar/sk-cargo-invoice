@@ -1,7 +1,9 @@
 /**
  * High-DPI Canvas Voucher Renderer for SK Cargo Invoice Voucher.
- * Styled after SK-Voucher-P-0078 (white & navy printed voucher)
- * with full Myanmar Unicode shaping via native browser Canvas 2D.
+ * - Line items & Subtotal are always in THB (฿).
+ * - Door to Door is always in MMK (Ks).
+ * - Without Exchange Rate: Discount is in THB (฿); TOTAL shows THB on line 1 and Door to Door MMK on line 2 (if > 0).
+ * - With Exchange Rate: Final TOTAL is in MMK (Ks) with Door to Door and Discount calculated together.
  */
 
 const TERMS_MYANMAR = [
@@ -20,8 +22,8 @@ const LIGHT_BLUE_BORDER = '#c6daee';
 const TEXT_DARK = '#111827';
 const TEXT_MUTED = '#475569';
 const ACCENT_RED = '#b91c1c';
-const FONT_SANS = '"Plus Jakarta Sans", "Noto Sans Myanmar", -apple-system, BlinkMacSystemFont, sans-serif';
-const FONT_MYANMAR = '"Noto Sans Myanmar", "Plus Jakarta Sans", sans-serif';
+const FONT_SANS = '"Inter", "Noto Sans Myanmar", -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT_MYANMAR = '"Noto Sans Myanmar", "Inter", sans-serif';
 
 let cachedLogo = null;
 
@@ -38,13 +40,20 @@ function loadLogoImage(src = './assets/sk-cargo-logo.png') {
   });
 }
 
-export function formatMoney(value, currency) {
+export function formatTHB(value) {
   const num = Number.isFinite(value) ? value : 0;
-  const formatted = num.toLocaleString('en-US', {
+  return `฿${num.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  });
-  return currency === 'MMK' ? `${formatted} Ks` : `฿${formatted}`;
+  })}`;
+}
+
+export function formatMMK(value) {
+  const num = Number.isFinite(value) ? value : 0;
+  return `${num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} Ks`;
 }
 
 export function formatDisplayDate(isoDate) {
@@ -84,7 +93,6 @@ function wrapText(ctx, text, maxWidth) {
         current = test;
       } else {
         if (current) lines.push(current);
-        // Handle long unbroken strings (e.g. Myanmar text without spaces)
         if (ctx.measureText(word).width > maxWidth) {
           let chunk = '';
           for (const ch of Array.from(word)) {
@@ -116,13 +124,11 @@ function drawDottedField(ctx, label, value, x, y, labelWidth, totalWidth) {
   const lineStart = x + labelWidth;
   const lineEnd = x + totalWidth;
 
-  // Value text
   ctx.font = `600 22px ${FONT_SANS}`;
   ctx.fillStyle = NAVY_DARK;
   const displayVal = value && String(value).trim() ? String(value).trim() : '—';
   ctx.fillText(displayVal, lineStart + 10, y - 2, lineEnd - lineStart - 16);
 
-  // Dotted underline
   ctx.save();
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 1.6;
@@ -144,7 +150,6 @@ export async function renderVoucherToCanvas(canvas, data) {
   const PAD = 54;
   const CONTENT_W = W - PAD * 2; // 1092
 
-  // Pre-measure item rows so canvas height expands cleanly if there are many items
   const ctxMeasure = canvas.getContext('2d');
   ctxMeasure.font = `600 22px ${FONT_SANS}`;
   const descColW = 420;
@@ -155,32 +160,34 @@ export async function renderVoucherToCanvas(canvas, data) {
   });
 
   const itemsTotalH = measuredItems.reduce((sum, r) => sum + r.rowH, 0);
-  const tableBodyH = Math.max(460, itemsTotalH + 24);
+  const tableBodyH = Math.max(450, itemsTotalH + 24);
 
-  // Summary rows count
+  const t = data.totals;
   const summaryRows = [
-    { label: 'Subtotal', value: formatMoney(data.totals.subtotal, data.currency) },
+    { label: 'Subtotal', value: formatTHB(t.subtotalTHB) },
   ];
-  if (data.totals.adjustments > 0) {
-    summaryRows.push({
-      label: 'Adjustments',
-      value: `${data.adjSign === '+' ? '+' : '−'} ${formatMoney(data.totals.adjustments, data.currency)}`,
-    });
-  }
-  if (data.totals.exchangeRate > 0) {
+  if (t.hasExchange) {
     summaryRows.push({
       label: 'Exchange Rate',
-      value: `× ${data.totals.exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}`,
+      value: `× ${t.exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}`,
     });
   }
-  if (data.totals.doorToDoor > 0) {
+  if (t.doorToDoorMMK > 0) {
     summaryRows.push({
       label: 'Door to Door',
-      value: `+ ${formatMoney(data.totals.doorToDoor, data.currency)}`,
+      value: `+ ${formatMMK(t.doorToDoorMMK)}`,
+    });
+  }
+  if (t.discount > 0) {
+    summaryRows.push({
+      label: 'Discount',
+      value: t.hasExchange ? `− ${formatMMK(t.discount)}` : `− ${formatTHB(t.discount)}`,
     });
   }
 
-  const summaryBlockH = Math.max(196, summaryRows.length * 38 + 88);
+  const hasSecondTotalLine = !t.hasExchange && t.doorToDoorMMK > 0;
+  const totalBarH = hasSecondTotalLine ? 84 : 58;
+  const summaryBlockH = Math.max(196, summaryRows.length * 38 + totalBarH + 34);
   const H = Math.max(1680, 465 + tableBodyH + 74 + summaryBlockH + 285);
 
   canvas.width = W;
@@ -191,14 +198,12 @@ export async function renderVoucherToCanvas(canvas, data) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle outer sheet border (matching Image 1)
   ctx.strokeStyle = '#d7e3f0';
   ctx.lineWidth = 2;
   ctx.strokeRect(10, 10, W - 20, H - 20);
 
-  // 2. HEADER (from Image 1)
+  // 2. HEADER
   if (logo) {
-    // Draw logo cleanly on top-left (cropped padding from 500x500 PNG)
     ctx.drawImage(logo, 55, 85, 390, 315, PAD - 4, 28, 250, 198);
   }
 
@@ -214,7 +219,6 @@ export async function renderVoucherToCanvas(canvas, data) {
   ctx.fillStyle = '#1e293b';
   ctx.fillText('Yangon Ph - 09799810999   |   Thai Ph - 0948160290 , 0926391618', headerTextCenterX, 142);
 
-  // Thin horizontal divider
   ctx.strokeStyle = '#c8dced';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -222,13 +226,13 @@ export async function renderVoucherToCanvas(canvas, data) {
   ctx.lineTo(W - PAD, 204);
   ctx.stroke();
 
-  // 3. VOUCHER TITLE
+  // 3. TITLE
   ctx.font = `800 27px ${FONT_SANS}`;
   ctx.fillStyle = NAVY;
   ctx.textAlign = 'center';
   ctx.fillText('INVOICE VOUCHER', W / 2, 252);
 
-  // 4. META FIELDS (Left: Customer Name, Address, Batch Order | Right: Invoice No., Submitted on, Due Date)
+  // 4. META FIELDS
   const leftX = PAD;
   const leftW = 585;
   const rightX = 678;
@@ -242,24 +246,21 @@ export async function renderVoucherToCanvas(canvas, data) {
   drawDottedField(ctx, 'Submitted on', formatDisplayDate(data.submittedDate), rightX, 356, 152, rightW);
   drawDottedField(ctx, 'Due Date', formatDisplayDate(data.dueDate), rightX, 406, 152, rightW);
 
-  // 5. ITEMS TABLE
+  // 5. ITEMS TABLE (Always THB)
   const tableTop = 446;
   const headerH = 58;
   const tableBottom = tableTop + headerH + tableBodyH;
 
-  // Column x boundaries (sum = 1092)
-  // Sr: 68 | Description: 420 | Qty: 96 | Rate: 164 | Kg: 120 | Total Price: 224
   const colWidths = [68, 420, 96, 164, 120, 224];
   const colX = [PAD];
   for (const cw of colWidths) {
     colX.push(colX[colX.length - 1] + cw);
   }
 
-  // Table header fill
   ctx.fillStyle = NAVY;
   ctx.fillRect(PAD, tableTop, CONTENT_W, headerH);
 
-  // Watermark inside table body
+  // Watermark
   if (logo) {
     ctx.save();
     ctx.globalAlpha = 0.085;
@@ -279,7 +280,6 @@ export async function renderVoucherToCanvas(canvas, data) {
     ctx.restore();
   }
 
-  // Header labels
   const headers = ['Sr', 'Description (Items)', 'Qty', 'Rate', 'Kg', 'Total Price'];
   const headerAligns = ['center', 'left', 'center', 'right', 'right', 'right'];
   ctx.font = `700 20px ${FONT_SANS}`;
@@ -297,7 +297,6 @@ export async function renderVoucherToCanvas(canvas, data) {
     ctx.fillText(h, xPos, tableTop + headerH / 2 + 1);
   });
 
-  // Table vertical lines (header)
   ctx.strokeStyle = 'rgba(255,255,255,0.28)';
   ctx.lineWidth = 1.5;
   for (let i = 1; i < colX.length - 1; i++) {
@@ -307,7 +306,6 @@ export async function renderVoucherToCanvas(canvas, data) {
     ctx.stroke();
   }
 
-  // Table vertical lines (body)
   ctx.strokeStyle = '#9bb2cc';
   ctx.lineWidth = 1.5;
   for (let i = 1; i < colX.length - 1; i++) {
@@ -317,12 +315,10 @@ export async function renderVoucherToCanvas(canvas, data) {
     ctx.stroke();
   }
 
-  // Draw item rows
   let rowY = tableTop + headerH;
   measuredItems.forEach((item, idx) => {
     const midY = rowY + 33;
 
-    // Row separator line
     ctx.strokeStyle = '#dbe5f0';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -330,14 +326,12 @@ export async function renderVoucherToCanvas(canvas, data) {
     ctx.lineTo(PAD + CONTENT_W, rowY + item.rowH);
     ctx.stroke();
 
-    // Sr
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     ctx.font = `600 21px ${FONT_SANS}`;
     ctx.fillStyle = TEXT_DARK;
     ctx.fillText(`${idx + 1}.`, colX[0] + colWidths[0] / 2, midY);
 
-    // Description (wrapped Myanmar + English)
     ctx.textAlign = 'left';
     ctx.font = `600 22px ${FONT_SANS}`;
     ctx.fillStyle = TEXT_DARK;
@@ -345,35 +339,30 @@ export async function renderVoucherToCanvas(canvas, data) {
       ctx.fillText(line, colX[1] + 16, rowY + 32 + lIdx * 32);
     });
 
-    // Qty
     ctx.textAlign = 'center';
     ctx.font = `700 21px ${FONT_SANS}`;
     ctx.fillStyle = NAVY_DARK;
     ctx.fillText(item.qty > 0 ? String(item.qty) : '—', colX[2] + colWidths[2] / 2, midY);
 
-    // Rate
     ctx.textAlign = 'right';
     ctx.font = `600 20px ${FONT_SANS}`;
     ctx.fillStyle = TEXT_DARK;
-    ctx.fillText(formatMoney(item.rate, data.currency), colX[3] + colWidths[3] - 14, midY);
+    ctx.fillText(formatTHB(item.rate), colX[3] + colWidths[3] - 14, midY);
 
-    // Kg
     ctx.textAlign = 'right';
     ctx.font = `600 20px ${FONT_SANS}`;
     ctx.fillStyle = TEXT_DARK;
     const kgText = item.kg > 0 ? item.kg.toFixed(2) : '—';
     ctx.fillText(kgText, colX[4] + colWidths[4] - 14, midY);
 
-    // Line Total
     ctx.textAlign = 'right';
     ctx.font = `700 21px ${FONT_SANS}`;
     ctx.fillStyle = NAVY_DARK;
-    ctx.fillText(formatMoney(item.lineTotal, data.currency), colX[5] + colWidths[5] - 14, midY);
+    ctx.fillText(formatTHB(item.lineTotal), colX[5] + colWidths[5] - 14, midY);
 
     rowY += item.rowH;
   });
 
-  // Table outer crisp navy border
   ctx.strokeStyle = NAVY;
   ctx.lineWidth = 2.5;
   ctx.strokeRect(PAD, tableTop, CONTENT_W, tableBottom - tableTop);
@@ -384,7 +373,6 @@ export async function renderVoucherToCanvas(canvas, data) {
   const totalsX = PAD + notesW + 28;
   const totalsW = CONTENT_W - notesW - 28;
 
-  // Left: Payment Notes Card (if non-empty)
   if (data.notes && data.notes.trim()) {
     ctx.save();
     drawRoundedRect(ctx, PAD, summaryTop, notesW, summaryBlockH, 14);
@@ -418,7 +406,7 @@ export async function renderVoucherToCanvas(canvas, data) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  let sy = summaryTop + 32;
+  let sy = summaryTop + 30;
   ctx.textBaseline = 'middle';
   for (const row of summaryRows) {
     ctx.textAlign = 'left';
@@ -433,33 +421,48 @@ export async function renderVoucherToCanvas(canvas, data) {
     sy += 36;
   }
 
-  // Final Total Highlight Strip inside bottom of Totals Card
-  const totalBarH = 56;
+  // Final TOTAL Highlight Strip (1 line for MMK or THB-only; 2 lines when THB + Door to Door MMK)
   const totalBarY = summaryTop + summaryBlockH - totalBarH;
   ctx.beginPath();
   ctx.roundRect(totalsX, totalBarY, totalsW, totalBarH, [0, 0, 12, 12]);
   ctx.fillStyle = NAVY;
   ctx.fill();
 
-  ctx.textAlign = 'left';
-  ctx.font = `800 23px ${FONT_SANS}`;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText('TOTAL', totalsX + 22, totalBarY + totalBarH / 2 + 1);
+  if (hasSecondTotalLine) {
+    ctx.textAlign = 'left';
+    ctx.font = `800 23px ${FONT_SANS}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('TOTAL', totalsX + 22, totalBarY + totalBarH / 2);
 
-  ctx.textAlign = 'right';
-  ctx.font = `800 26px ${FONT_SANS}`;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(formatMoney(data.totals.finalTotal, data.currency), totalsX + totalsW - 22, totalBarY + totalBarH / 2 + 1);
+    ctx.textAlign = 'right';
+    ctx.font = `800 25px ${FONT_SANS}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(formatTHB(t.finalTHB), totalsX + totalsW - 22, totalBarY + 28);
+
+    ctx.font = `700 21px ${FONT_SANS}`;
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText(`+ ${formatMMK(t.doorToDoorMMK)}`, totalsX + totalsW - 22, totalBarY + 60);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.font = `800 23px ${FONT_SANS}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('TOTAL', totalsX + 22, totalBarY + totalBarH / 2 + 1);
+
+    ctx.textAlign = 'right';
+    ctx.font = `800 26px ${FONT_SANS}`;
+    ctx.fillStyle = '#ffffff';
+    const finalText = t.hasExchange ? formatMMK(t.finalMMK) : formatTHB(t.finalTHB);
+    ctx.fillText(finalText, totalsX + totalsW - 22, totalBarY + totalBarH / 2 + 1);
+  }
   ctx.restore();
 
-  // 7. FOOTER (Exact Image 1 Style: 5-point Myanmar Terms + Received by / Sign box)
+  // 7. FOOTER (5-point Myanmar Terms + Received by / Sign)
   const footerTop = summaryTop + summaryBlockH + 26;
   const footerH = 224;
   const termsW = 742;
   const signX = PAD + termsW + 24;
   const signW = CONTENT_W - termsW - 24;
 
-  // Left: Myanmar Terms Box
   ctx.save();
   drawRoundedRect(ctx, PAD, footerTop, termsW, footerH, 16);
   ctx.fillStyle = LIGHT_BLUE_BG;
@@ -480,7 +483,6 @@ export async function renderVoucherToCanvas(canvas, data) {
   }
   ctx.restore();
 
-  // Right: Received by / Sign Box
   ctx.save();
   drawRoundedRect(ctx, signX, footerTop, signW, footerH, 16);
   ctx.fillStyle = '#ffffff';
@@ -518,7 +520,6 @@ export async function renderVoucherToCanvas(canvas, data) {
   ctx.stroke();
   ctx.restore();
 
-  // Bottom Navy Accent Bar (matching Image 1)
   ctx.fillStyle = NAVY;
   ctx.fillRect(0, H - 16, W, 16);
 

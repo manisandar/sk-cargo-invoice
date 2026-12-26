@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SK Cargo — Invoice Voucher</title>
-  <meta name="description" content="Create, save, copy, and share SK Logistics &amp; Trading Co.,Ltd cargo invoice vouchers on mobile and desktop.">
+  <meta name="description" content="Create, copy, print, and share SK Logistics &amp; Trading Co.,Ltd cargo invoice vouchers on mobile and desktop.">
   <meta name="theme-color" content="#163d70">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -23,30 +23,19 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Branded Header (Notch & Dynamic Island Safe) -->
+    <!-- Clean Top Branded Header (No Install / Clear buttons) -->
     <header class="app-header" id="app-header">
       <div class="header-inner">
         <div class="brand">
-          <img src="./assets/sk-cargo-logo.png" alt="SK Cargo" class="brand-logo" width="40" height="40">
+          <img src="./assets/sk-cargo-logo.png" alt="SK Cargo" class="brand-logo" width="38" height="38">
           <div class="brand-text">
             <h1 class="brand-title">SK Cargo</h1>
-            <p class="brand-subtitle" id="header-subtitle">Step 1 of 2 · Details</p>
+            <p class="brand-subtitle" id="header-subtitle">Step 1 of 3 · Details</p>
           </div>
-        </div>
-        <div class="header-actions">
-          <button type="button" id="install-btn" class="header-pill header-pill-accent" hidden aria-label="Install app">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12"></path>
-              <path d="m7 11 5 5 5-5"></path>
-              <path d="M5 20h14"></path>
-            </svg>
-            <span>Install</span>
-          </button>
-          <button type="button" id="reset-btn" class="header-pill" aria-label="Clear form">Clear</button>
         </div>
       </div>
 
-      <!-- Step Indicator Bar -->
+      <!-- 3-Step Navigation Tabs -->
       <nav class="step-tabs" id="step-tabs" aria-label="Voucher steps">
         <button type="button" class="step-tab is-active" data-step="details" id="tab-details" aria-current="step">
           <span class="step-num">1</span>
@@ -54,31 +43,20 @@
         </button>
         <button type="button" class="step-tab" data-step="items" id="tab-items">
           <span class="step-num">2</span>
-          <span>Items &amp; Total</span>
+          <span>Items</span>
+        </button>
+        <button type="button" class="step-tab" data-step="extras" id="tab-extras">
+          <span class="step-num">3</span>
+          <span>Total</span>
         </button>
       </nav>
     </header>
 
     <form id="invoice-form" novalidate>
       <!-- =====================================================
-           STEP 1: INVOICE DETAILS (Big Clean One-Hand Cards)
+           STEP 1: INVOICE DETAILS (Compact, No-Scroll One-Hand)
            ===================================================== -->
       <main id="details-view" class="main-content">
-        <!-- Currency Switcher -->
-        <section class="input-card" aria-labelledby="currency-heading">
-          <span id="currency-heading" class="card-micro-label">Currency</span>
-          <div class="segmented" role="radiogroup" aria-labelledby="currency-heading">
-            <label class="segmented-option">
-              <input type="radio" name="currency" value="THB" checked>
-              <span class="segmented-label">THB (฿)</span>
-            </label>
-            <label class="segmented-option">
-              <input type="radio" name="currency" value="MMK">
-              <span class="segmented-label">MMK (Ks)</span>
-            </label>
-          </div>
-        </section>
-
         <!-- Customer Name -->
         <section class="input-card">
           <label for="customer-name" class="card-micro-label">Customer Name</label>
@@ -91,19 +69,22 @@
           <input type="text" id="customer-address" name="address" class="big-text-input" placeholder="e.g. Yangon" autocomplete="street-address" enterkeyhint="next">
         </section>
 
-        <!-- Batch Order & Invoice # (Equal-height aligned pair) -->
+        <!-- Batch Order (SK auto-added) & Invoice # (/YY auto-added) -->
         <section class="pair-grid">
           <div class="input-card">
             <label for="batch-order" class="card-micro-label">Batch Order</label>
-            <input type="text" id="batch-order" name="batchOrder" class="big-text-input text-center" placeholder="SK 033" autocorrect="off" spellcheck="false" enterkeyhint="next">
+            <div class="prefix-input-wrap">
+              <span class="input-prefix" aria-hidden="true">SK</span>
+              <input type="text" id="batch-order" name="batchOrder" class="big-text-input prefix-field" inputmode="numeric" placeholder="033" autocorrect="off" spellcheck="false" enterkeyhint="next">
+            </div>
           </div>
           <div class="input-card">
             <label for="invoice-no" class="card-micro-label">Invoice #</label>
-            <input type="text" id="invoice-no" name="invoiceNo" class="big-text-input text-center" placeholder="0877/26" autocorrect="off" spellcheck="false" enterkeyhint="next">
+            <input type="text" id="invoice-no" name="invoiceNo" class="big-text-input text-center" inputmode="numeric" placeholder="0877" autocorrect="off" spellcheck="false" enterkeyhint="done">
           </div>
         </section>
 
-        <!-- Submitted On & Due Date (Custom Calendar Picker Buttons — Zero iOS Overflow) -->
+        <!-- Submitted On & Due Date (Custom Calendar Picker Buttons) -->
         <section class="pair-grid">
           <button type="button" id="submitted-date-btn" class="date-card-btn">
             <span class="card-micro-label">Submitted On</span>
@@ -130,7 +111,7 @@
       </main>
 
       <!-- =====================================================
-           STEP 2: ITEMS & TOTALS (Eagle Plastic Stepper Style)
+           STEP 2: ITEMS (Eagle Plastic Big Stepper Style)
            ===================================================== -->
       <main id="items-view" class="main-content" hidden>
         <!-- Added Items Compact Summary -->
@@ -142,26 +123,23 @@
           <div id="added-items-list" class="added-items-list"></div>
         </section>
 
-        <!-- Active Item Entry Card (Big Tactile Steppers) -->
+        <!-- Active Item Entry Card -->
         <section class="input-card item-composer" aria-labelledby="composer-heading">
           <div class="composer-head">
             <h2 id="composer-heading" class="composer-title">Item Entry</h2>
             <span id="draft-line-total" class="live-badge">฿0.00</span>
           </div>
 
-          <!-- Description -->
           <div class="composer-block">
             <label for="draft-desc" class="card-micro-label">Description</label>
             <input type="text" id="draft-desc" class="big-text-input" placeholder="e.g. 1ပေပတ်လည်" enterkeyhint="next">
           </div>
 
-          <!-- Calc Mode Toggle -->
           <div class="mode-segmented" role="group" aria-label="Calculation mode">
             <button type="button" id="mode-kg-btn" class="mode-seg-btn" aria-pressed="true">Rate × Kg</button>
             <button type="button" id="mode-qty-btn" class="mode-seg-btn" aria-pressed="false">Rate × Qty</button>
           </div>
 
-          <!-- Qty Stepper -->
           <div class="stepper-block">
             <label for="draft-qty" class="stepper-label">Qty</label>
             <div class="stepper-row">
@@ -171,9 +149,8 @@
             </div>
           </div>
 
-          <!-- Rate Stepper -->
           <div class="stepper-block">
-            <label for="draft-rate" class="stepper-label" id="draft-rate-label">Rate (฿)</label>
+            <label for="draft-rate" class="stepper-label">Rate (฿ THB)</label>
             <div class="stepper-row">
               <button type="button" class="step-btn step-minus" data-stepper="rate" data-delta="-10" aria-label="Decrease rate by 10">−</button>
               <input type="text" id="draft-rate" class="stepper-input" inputmode="decimal" placeholder="150" enterkeyhint="next">
@@ -181,17 +158,15 @@
             </div>
           </div>
 
-          <!-- Kg Stepper -->
           <div class="stepper-block">
             <label for="draft-kg" class="stepper-label">Weight (Kg)</label>
             <div class="stepper-row">
               <button type="button" class="step-btn step-minus" data-stepper="kg" data-delta="-0.5" aria-label="Decrease weight by 0.5 kg">−</button>
-              <input type="text" id="draft-kg" class="stepper-input" inputmode="decimal" placeholder="3.00" enterkeyhint="next">
+              <input type="text" id="draft-kg" class="stepper-input" inputmode="decimal" placeholder="3.00" enterkeyhint="done">
               <button type="button" class="step-btn step-plus" data-stepper="kg" data-delta="0.5" aria-label="Increase weight by 0.5 kg">+</button>
             </div>
           </div>
 
-          <!-- Add Item Button -->
           <button type="button" id="add-item-btn" class="secondary-action-btn">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 5v14"></path>
@@ -201,84 +176,98 @@
           </button>
         </section>
 
-        <!-- Extras & Totals Card -->
-        <section class="input-card" aria-labelledby="charges-heading">
-          <h2 id="charges-heading" class="composer-title">Extras &amp; Totals</h2>
-
-          <!-- Adjustments -->
-          <div class="composer-block">
-            <label for="adjustments" class="card-micro-label">Adjustments (Optional)</label>
-            <div class="adj-row">
-              <div class="sign-toggle" role="radiogroup" aria-label="Adjustment sign">
-                <label class="sign-option">
-                  <input type="radio" name="adjSign" value="-" checked>
-                  <span>−</span>
-                </label>
-                <label class="sign-option">
-                  <input type="radio" name="adjSign" value="+">
-                  <span>+</span>
-                </label>
-              </div>
-              <input type="text" id="adjustments" name="adjustments" class="big-text-input" inputmode="decimal" placeholder="0" enterkeyhint="next">
+        <!-- Step 2 Bottom Dock -->
+        <div class="bottom-dock">
+          <div class="bottom-dock-inner">
+            <div class="dock-total">
+              <span class="dock-total-label">Subtotal (THB)</span>
+              <span class="dock-total-value" id="step2-subtotal-value">฿0.00</span>
             </div>
+            <button type="button" id="next-to-extras-btn" class="primary-cta">
+              <span>Next: Total</span>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"></path>
+                <path d="m12 5 7 7-7 7"></path>
+              </svg>
+            </button>
           </div>
+        </div>
+      </main>
 
-          <!-- Exchange Rate & Door to Door (Single-line aligned labels!) -->
+      <!-- =====================================================
+           STEP 3: EXTRAS, TOTAL & NOTES (One-Hand Compact Page)
+           ===================================================== -->
+      <main id="extras-view" class="main-content compact-page" hidden>
+        <section class="input-card compact-card" aria-labelledby="charges-heading">
+          <h2 id="charges-heading" class="visually-hidden">Extras, Totals and Notes</h2>
+
+          <!-- Exchange Rate & Door to Door (MMK) -->
           <div class="pair-grid compact-pair">
             <div class="field-unit">
               <label for="exchange-rate" class="card-micro-label">Exchange Rate</label>
-              <input type="text" id="exchange-rate" name="exchangeRate" class="big-text-input text-center" inputmode="decimal" placeholder="e.g. 133" enterkeyhint="next">
+              <input type="text" id="exchange-rate" name="exchangeRate" class="big-text-input compact-input text-center" inputmode="decimal" placeholder="e.g. 133" enterkeyhint="next">
             </div>
             <div class="field-unit">
-              <label for="door-to-door" class="card-micro-label">Door to Door</label>
-              <input type="text" id="door-to-door" name="doorToDoor" class="big-text-input text-center" inputmode="decimal" placeholder="e.g. 5000" enterkeyhint="next">
+              <label for="door-to-door" class="card-micro-label">Door to Door (Ks)</label>
+              <input type="text" id="door-to-door" name="doorToDoor" class="big-text-input compact-input text-center" inputmode="decimal" placeholder="e.g. 5000" enterkeyhint="next">
             </div>
           </div>
 
-          <!-- Live Breakdown (Optional rows strictly hidden when 0) -->
+          <!-- Discount (Always deducted, below Exchange Rate & Door to Door) -->
+          <div class="field-unit">
+            <label for="discount-input" class="card-micro-label" id="discount-label">Discount (฿ THB · Optional)</label>
+            <div class="prefix-input-wrap">
+              <span class="input-prefix input-prefix-minus" aria-hidden="true">−</span>
+              <input type="text" id="discount-input" name="discount" class="big-text-input compact-input prefix-field" inputmode="decimal" placeholder="0" enterkeyhint="next">
+            </div>
+          </div>
+
+          <!-- Live Breakdown -->
           <div class="live-breakdown" id="live-breakdown" aria-live="polite">
             <div class="breakdown-row">
               <span>Subtotal</span>
               <strong id="bd-subtotal">฿0.00</strong>
             </div>
-            <div class="breakdown-row" id="bd-adj-row" hidden>
-              <span>Adjustments</span>
-              <strong id="bd-adj">− ฿0.00</strong>
-            </div>
             <div class="breakdown-row" id="bd-fx-row" hidden>
               <span>Exchange Rate</span>
-              <strong id="bd-fx">× 1</strong>
+              <strong id="bd-fx">× 133</strong>
             </div>
             <div class="breakdown-row" id="bd-dtd-row" hidden>
               <span>Door to Door</span>
-              <strong id="bd-dtd">+ ฿0.00</strong>
+              <strong id="bd-dtd">+ 0.00 Ks</strong>
+            </div>
+            <div class="breakdown-row" id="bd-disc-row" hidden>
+              <span>Discount</span>
+              <strong id="bd-disc">− ฿0.00</strong>
             </div>
             <div class="breakdown-row breakdown-total">
               <span>Total</span>
-              <strong id="bd-total">฿0.00</strong>
+              <div class="total-lines">
+                <strong id="bd-total-main">฿0.00</strong>
+                <span id="bd-total-sub" class="total-sub-line" hidden>+ 0.00 Ks</span>
+              </div>
             </div>
           </div>
-        </section>
 
-        <!-- Notes & Sign -->
-        <section class="input-card" aria-labelledby="notes-heading">
-          <h2 id="notes-heading" class="composer-title">Notes &amp; Sign</h2>
-          <div class="composer-block">
-            <label for="payment-notes" class="card-micro-label">Payment Notes</label>
-            <textarea id="payment-notes" name="notes" class="big-textarea" rows="2" placeholder="e.g. Kpay 09404020208 (Phyo Thiha Kyaw)">Kpay 09404020208 (Phyo Thiha Kyaw)</textarea>
+          <!-- Payment Notes & Received By / Sign (Combined cleanly on this page) -->
+          <div class="field-unit">
+            <label for="payment-notes" class="card-micro-label">Payment Notes (Optional)</label>
+            <input type="text" id="payment-notes" name="notes" class="big-text-input compact-input" placeholder="e.g. KPay / KBZ / Bank transfer details" enterkeyhint="next">
           </div>
-          <div class="composer-block">
+
+          <div class="field-unit">
             <label for="sign-name" class="card-micro-label">Received By / Sign (Optional)</label>
-            <input type="text" id="sign-name" name="signName" class="big-text-input" placeholder="e.g. Zwe" enterkeyhint="done">
+            <input type="text" id="sign-name" name="signName" class="big-text-input compact-input" placeholder="e.g. Staff name" enterkeyhint="done">
           </div>
         </section>
 
-        <!-- Step 2 Bottom Dock -->
+        <!-- Step 3 Bottom Dock -->
         <div class="bottom-dock">
           <div class="bottom-dock-inner">
             <div class="dock-total">
               <span class="dock-total-label">Final Total</span>
-              <span class="dock-total-value" id="dock-total-value">฿0.00</span>
+              <span class="dock-total-value" id="dock-total-main">฿0.00</span>
+              <span class="dock-total-sub" id="dock-total-sub" hidden>+ 0.00 Ks</span>
             </div>
             <button type="submit" id="create-voucher-btn" class="primary-cta">
               <span>Create Voucher</span>
@@ -293,69 +282,58 @@
     </form>
 
     <!-- =====================================================
-         STEP 3: VOUCHER PREVIEW & DIRECT SHARE / SAVE / COPY
+         STEP 4: VOUCHER PREVIEW (Single-Row Action Bar, No Save PNG)
          ===================================================== -->
     <section id="preview-view" class="preview-view" hidden aria-labelledby="preview-heading">
       <div class="preview-toolbar">
-        <button type="button" id="back-to-items-btn" class="back-btn">
+        <button type="button" id="back-to-extras-btn" class="back-btn">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m15 18-6-6 6-6"></path>
           </svg>
-          <span>Edit Items</span>
+          <span>Edit</span>
         </button>
-        <button type="button" id="back-to-details-btn" class="pill-btn-sm">Details</button>
-        <button type="button" id="new-voucher-btn" class="pill-btn-sm">New</button>
+        <h2 id="preview-heading" class="preview-title">Voucher Ready</h2>
+        <button type="button" id="new-voucher-btn" class="pill-btn-sm pill-btn-new">New Voucher</button>
       </div>
-
-      <h2 id="preview-heading" class="visually-hidden">Generated Invoice Voucher</h2>
 
       <div class="voucher-stage">
         <img id="voucher-preview-img" class="voucher-preview-img" alt="Generated SK Cargo Invoice Voucher">
       </div>
 
-      <!-- Sticky Bottom Action Dock -->
+      <!-- Single-Row Bottom Action Dock: Share | Copy | Print -->
       <div class="bottom-dock preview-dock">
-        <div class="preview-actions-grid">
-          <button type="button" id="share-btn" class="primary-cta full-span">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="preview-actions-row">
+          <button type="button" id="share-btn" class="action-btn action-btn-primary">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
               <polyline points="16 6 12 2 8 6"></polyline>
               <line x1="12" y1="2" x2="12" y2="15"></line>
             </svg>
-            <span>Share Voucher</span>
+            <span>Share</span>
           </button>
 
-          <button type="button" id="save-btn" class="secondary-cta">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-            <span>Save PNG</span>
-          </button>
-
-          <button type="button" id="copy-btn" class="secondary-cta">
+          <button type="button" id="copy-btn" class="action-btn action-btn-secondary">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
             </svg>
-            <span>Copy Image</span>
+            <span>Copy</span>
           </button>
 
-          <button type="button" id="print-btn" class="secondary-cta">
+          <button type="button" id="print-btn" class="action-btn action-btn-secondary">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="6 9 6 2 18 2 18 9"></polyline>
               <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
               <rect x="6" y="14" width="12" height="8"></rect>
             </svg>
-            <span>Print / PDF</span>
+            <span>Print</span>
           </button>
         </div>
       </div>
     </section>
   </div>
 
-  <!-- Custom Calendar Modal (Zero iOS Date Overflow, Eagle Plastic Style) -->
+  <!-- Custom Calendar Modal -->
   <dialog id="calendar-dialog" class="sheet-dialog" aria-labelledby="calendar-title">
     <div class="calendar-sheet">
       <div class="calendar-header">
@@ -384,22 +362,6 @@
       </div>
 
       <div id="calendar-days" class="calendar-days"></div>
-    </div>
-  </dialog>
-
-  <!-- iOS / Manual Install Guide Dialog -->
-  <dialog id="install-dialog" class="sheet-dialog" aria-labelledby="install-dialog-title">
-    <div class="dialog-body">
-      <h2 id="install-dialog-title" class="dialog-title">Add to Home Screen</h2>
-      <p class="dialog-copy">
-        Install SK Cargo Invoice as an app for instant one-tap access and offline use:
-      </p>
-      <ol class="install-steps">
-        <li>Tap the <strong>Share</strong> button in Safari's toolbar.</li>
-        <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
-        <li>Tap <strong>Add</strong> in the top-right corner.</li>
-      </ol>
-      <button type="button" id="close-install-dialog" class="primary-cta full-width">Got it</button>
     </div>
   </dialog>
 
