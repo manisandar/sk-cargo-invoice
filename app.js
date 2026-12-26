@@ -1,31 +1,55 @@
-import { renderVoucherToCanvas, formatMoney } from './voucher-renderer.js';
+import { renderVoucherToCanvas, formatMoney, formatDisplayDate } from './voucher-renderer.js';
 
 const DEFAULT_NOTES = 'Kpay 09404020208 (Phyo Thiha Kyaw)';
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
-// DOM Elements
-const formView = document.getElementById('form-view');
+// Views & Navigation
+const headerSubtitle = document.getElementById('header-subtitle');
+const stepTabs = document.getElementById('step-tabs');
+const tabDetails = document.getElementById('tab-details');
+const tabItems = document.getElementById('tab-items');
+const detailsView = document.getElementById('details-view');
+const itemsView = document.getElementById('items-view');
 const previewView = document.getElementById('preview-view');
 const invoiceForm = document.getElementById('invoice-form');
-const itemsListEl = document.getElementById('items-list');
-const addItemBtn = document.getElementById('add-item-btn');
-const resetBtn = document.getElementById('reset-btn');
-const installBtn = document.getElementById('install-btn');
-const installDialog = document.getElementById('install-dialog');
-const closeInstallDialog = document.getElementById('close-install-dialog');
 
-const submittedDateEl = document.getElementById('submitted-date');
-const dueDateEl = document.getElementById('due-date');
+// Step 1 Inputs
 const customerNameEl = document.getElementById('customer-name');
 const customerAddressEl = document.getElementById('customer-address');
 const batchOrderEl = document.getElementById('batch-order');
 const invoiceNoEl = document.getElementById('invoice-no');
+const submittedDateBtn = document.getElementById('submitted-date-btn');
+const submittedDateDisplay = document.getElementById('submitted-date-display');
+const dueDateBtn = document.getElementById('due-date-btn');
+const dueDateDisplay = document.getElementById('due-date-display');
+const nextToItemsBtn = document.getElementById('next-to-items-btn');
+
+// Step 2 Item Composer & Added List
+const addedItemsCard = document.getElementById('added-items-card');
+const addedItemsCount = document.getElementById('added-items-count');
+const itemsSubtotalPill = document.getElementById('items-subtotal-pill');
+const addedItemsList = document.getElementById('added-items-list');
+
+const draftDescEl = document.getElementById('draft-desc');
+const draftQtyEl = document.getElementById('draft-qty');
+const draftRateEl = document.getElementById('draft-rate');
+const draftRateLabel = document.getElementById('draft-rate-label');
+const draftKgEl = document.getElementById('draft-kg');
+const draftLineTotalEl = document.getElementById('draft-line-total');
+const modeKgBtn = document.getElementById('mode-kg-btn');
+const modeQtyBtn = document.getElementById('mode-qty-btn');
+const addItemBtn = document.getElementById('add-item-btn');
+
+// Extras & Totals
 const adjustmentsEl = document.getElementById('adjustments');
 const exchangeRateEl = document.getElementById('exchange-rate');
 const doorToDoorEl = document.getElementById('door-to-door');
 const paymentNotesEl = document.getElementById('payment-notes');
 const signNameEl = document.getElementById('sign-name');
 
-const itemsSubtotalPill = document.getElementById('items-subtotal-pill');
 const bdSubtotal = document.getElementById('bd-subtotal');
 const bdAdjRow = document.getElementById('bd-adj-row');
 const bdAdj = document.getElementById('bd-adj');
@@ -36,7 +60,13 @@ const bdDtd = document.getElementById('bd-dtd');
 const bdTotal = document.getElementById('bd-total');
 const dockTotalValue = document.getElementById('dock-total-value');
 
-const backToEditBtn = document.getElementById('back-to-edit-btn');
+// Preview & Header Actions
+const resetBtn = document.getElementById('reset-btn');
+const installBtn = document.getElementById('install-btn');
+const installDialog = document.getElementById('install-dialog');
+const closeInstallDialog = document.getElementById('close-install-dialog');
+const backToItemsBtn = document.getElementById('back-to-items-btn');
+const backToDetailsBtn = document.getElementById('back-to-details-btn');
 const newVoucherBtn = document.getElementById('new-voucher-btn');
 const voucherCanvas = document.getElementById('voucher-canvas');
 const voucherPreviewImg = document.getElementById('voucher-preview-img');
@@ -47,8 +77,28 @@ const copyBtn = document.getElementById('copy-btn');
 const printBtn = document.getElementById('print-btn');
 const toastEl = document.getElementById('toast');
 
+// Calendar Modal
+const calendarDialog = document.getElementById('calendar-dialog');
+const calendarTitle = document.getElementById('calendar-title');
+const calTodayBtn = document.getElementById('cal-today-btn');
+const calClearBtn = document.getElementById('cal-clear-btn');
+const calCloseBtn = document.getElementById('cal-close-btn');
+const calPrevBtn = document.getElementById('cal-prev-btn');
+const calNextBtn = document.getElementById('cal-next-btn');
+const calMonthLabel = document.getElementById('cal-month-label');
+const calendarDaysEl = document.getElementById('calendar-days');
+
+// App State (Stateless — fresh on every load)
+let submittedDate = '';
+let dueDate = '';
+let draftMode = 'kg';
+let addedItems = [];
 let nextItemId = 1;
-let items = [];
+
+let activeCalTarget = 'submitted'; // 'submitted' | 'due'
+let calYear = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+
 let latestVoucherBlob = null;
 let latestVoucherDataUrl = null;
 let latestFilename = 'SK-Invoice.png';
@@ -86,31 +136,145 @@ function showToast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.hidden = true;
-  }, 2600);
+  }, 2500);
 }
 
-function createEmptyItem() {
+// =========================================================
+// VIEW NAVIGATION (Details -> Items & Total -> Preview)
+// =========================================================
+function setActiveView(view) {
+  detailsView.hidden = view !== 'details';
+  itemsView.hidden = view !== 'items';
+  previewView.hidden = view !== 'preview';
+  stepTabs.hidden = view === 'preview';
+
+  tabDetails.classList.toggle('is-active', view === 'details');
+  tabItems.classList.toggle('is-active', view === 'items');
+  if (view === 'details') {
+    tabDetails.setAttribute('aria-current', 'step');
+    tabItems.removeAttribute('aria-current');
+    headerSubtitle.textContent = 'Step 1 of 2 · Details';
+  } else if (view === 'items') {
+    tabItems.setAttribute('aria-current', 'step');
+    tabDetails.removeAttribute('aria-current');
+    headerSubtitle.textContent = 'Step 2 of 2 · Items & Total';
+  } else {
+    headerSubtitle.textContent = 'Voucher Ready';
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+// =========================================================
+// CUSTOM CALENDAR MODAL
+// =========================================================
+function updateDateButtons() {
+  submittedDateDisplay.textContent = formatDisplayDate(submittedDate);
+  if (dueDate) {
+    dueDateDisplay.textContent = formatDisplayDate(dueDate);
+    dueDateDisplay.classList.remove('is-placeholder');
+  } else {
+    dueDateDisplay.textContent = 'Optional';
+    dueDateDisplay.classList.add('is-placeholder');
+  }
+}
+
+function renderCalendarGrid() {
+  calMonthLabel.textContent = `${MONTHS[calMonth]} ${calYear}`;
+  calendarDaysEl.innerHTML = '';
+
+  const firstWeekday = new Date(calYear, calMonth, 1).getDay();
+  const totalDays = new Date(calYear, calMonth + 1, 0).getDate();
+  const today = todayISO();
+  const selected = activeCalTarget === 'submitted' ? submittedDate : dueDate;
+
+  for (let i = 0; i < firstWeekday; i++) {
+    const empty = document.createElement('div');
+    calendarDaysEl.appendChild(empty);
+  }
+
+  for (let d = 1; d <= totalDays; d++) {
+    const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const weekday = (firstWeekday + d - 1) % 7;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cal-day-btn';
+    btn.textContent = String(d);
+
+    if (weekday === 0 || weekday === 6) btn.classList.add('is-weekend');
+    if (iso === today) btn.classList.add('is-today');
+    if (iso === selected) btn.classList.add('is-selected');
+
+    btn.addEventListener('click', () => {
+      if (activeCalTarget === 'submitted') {
+        submittedDate = iso;
+      } else {
+        dueDate = iso;
+      }
+      updateDateButtons();
+      calendarDialog.close();
+    });
+
+    calendarDaysEl.appendChild(btn);
+  }
+}
+
+function openCalendar(target) {
+  activeCalTarget = target;
+  calendarTitle.textContent = target === 'submitted' ? 'Submitted On' : 'Due Date';
+  calClearBtn.hidden = target === 'submitted';
+
+  const currentIso = (target === 'submitted' ? submittedDate : dueDate) || todayISO();
+  const [y, m] = currentIso.split('-').map(Number);
+  calYear = y || new Date().getFullYear();
+  calMonth = (m ? m - 1 : new Date().getMonth());
+
+  renderCalendarGrid();
+  calendarDialog.showModal();
+}
+
+// =========================================================
+// DRAFT ITEM & LIVE CALCULATIONS
+// =========================================================
+function getDraftItem() {
+  const description = draftDescEl.value.trim();
+  const qty = parseNum(draftQtyEl.value);
+  const rate = parseNum(draftRateEl.value);
+  const kg = parseNum(draftKgEl.value);
+  const hasAnyValue = Boolean(description || rate > 0 || kg > 0);
+  const lineTotal = draftMode === 'qty' ? rate * qty : rate * kg;
   return {
-    id: nextItemId++,
-    description: '',
-    qty: '1',
-    rate: '',
-    kg: '',
-    mode: 'kg', // 'kg' (Rate × Kg) or 'qty' (Rate × Qty)
+    description,
+    qty,
+    rate,
+    kg,
+    mode: draftMode,
+    lineTotal,
+    hasAnyValue,
   };
 }
 
-function computeLineTotal(item) {
-  const rate = parseNum(item.rate);
-  const kg = parseNum(item.kg);
-  const qty = parseNum(item.qty);
-  return item.mode === 'qty' ? rate * qty : rate * kg;
+function getEffectiveItems() {
+  const draft = getDraftItem();
+  const list = [...addedItems];
+  if (draft.hasAnyValue) {
+    list.push({
+      id: -1,
+      description: draft.description || `Item ${list.length + 1}`,
+      qty: draft.qty,
+      rate: draft.rate,
+      kg: draft.kg,
+      mode: draft.mode,
+      lineTotal: draft.lineTotal,
+    });
+  }
+  return list;
 }
 
 function computeTotals() {
   const currency = getCurrency();
   const adjSign = getAdjSign();
-  const subtotal = items.reduce((sum, item) => sum + computeLineTotal(item), 0);
+  const effectiveItems = getEffectiveItems();
+  const subtotal = effectiveItems.reduce((sum, item) => sum + item.lineTotal, 0);
   const adjustments = parseNum(adjustmentsEl.value);
   const exchangeRate = parseNum(exchangeRateEl.value);
   const doorToDoor = parseNum(doorToDoorEl.value);
@@ -130,10 +294,70 @@ function computeTotals() {
   };
 }
 
+function renderAddedItems() {
+  const currency = getCurrency();
+  if (addedItems.length === 0) {
+    addedItemsCard.hidden = true;
+    addedItemsList.innerHTML = '';
+    return;
+  }
+
+  addedItemsCard.hidden = false;
+  addedItemsCount.textContent = `Added Items (${addedItems.length})`;
+  const addedSub = addedItems.reduce((sum, it) => sum + it.lineTotal, 0);
+  itemsSubtotalPill.textContent = formatMoney(addedSub, currency);
+
+  addedItemsList.innerHTML = '';
+  addedItems.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'added-item-row';
+
+    const info = document.createElement('div');
+    info.className = 'added-item-info';
+
+    const desc = document.createElement('span');
+    desc.className = 'added-item-desc';
+    desc.textContent = `${idx + 1}. ${item.description}`;
+
+    const meta = document.createElement('span');
+    meta.className = 'added-item-meta';
+    const formula = item.mode === 'qty'
+      ? `${item.qty} qty × ${formatMoney(item.rate, currency)}`
+      : `${item.kg.toFixed(2)} kg × ${formatMoney(item.rate, currency)}`;
+    meta.textContent = formula;
+
+    info.append(desc, meta);
+
+    const right = document.createElement('div');
+    right.className = 'added-item-right';
+
+    const totalEl = document.createElement('span');
+    totalEl.className = 'added-item-total';
+    totalEl.textContent = formatMoney(item.lineTotal, currency);
+
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'remove-chip-btn';
+    rmBtn.textContent = '✕';
+    rmBtn.setAttribute('aria-label', `Remove ${item.description}`);
+    rmBtn.addEventListener('click', () => {
+      addedItems = addedItems.filter((it) => it.id !== item.id);
+      renderAddedItems();
+      updateLiveTotals();
+    });
+
+    right.append(totalEl, rmBtn);
+    row.append(info, right);
+    addedItemsList.appendChild(row);
+  });
+}
+
 function updateLiveTotals() {
   const t = computeTotals();
+  const draft = getDraftItem();
 
-  itemsSubtotalPill.textContent = formatMoney(t.subtotal, t.currency);
+  draftRateLabel.textContent = t.currency === 'MMK' ? 'Rate (Ks)' : 'Rate (฿)';
+  draftLineTotalEl.textContent = formatMoney(draft.lineTotal, t.currency);
   bdSubtotal.textContent = formatMoney(t.subtotal, t.currency);
 
   if (t.adjustments > 0) {
@@ -161,178 +385,57 @@ function updateLiveTotals() {
   bdTotal.textContent = formattedFinal;
   dockTotalValue.textContent = formattedFinal;
 
-  // Update per-row totals in place without losing input focus
-  items.forEach((item) => {
-    const lineEl = itemsListEl.querySelector(`[data-line-total="${item.id}"]`);
-    if (lineEl) {
-      lineEl.textContent = formatMoney(computeLineTotal(item), t.currency);
-    }
-  });
+  if (addedItems.length > 0) {
+    renderAddedItems();
+  }
 }
 
-function renderItemsList() {
-  const currency = getCurrency();
-  itemsListEl.innerHTML = '';
+function clearDraftInputs() {
+  draftDescEl.value = '';
+  draftQtyEl.value = '1';
+  draftRateEl.value = '';
+  draftKgEl.value = '';
+  draftMode = 'kg';
+  modeKgBtn.setAttribute('aria-pressed', 'true');
+  modeQtyBtn.setAttribute('aria-pressed', 'false');
+}
 
-  items.forEach((item, index) => {
-    const card = document.createElement('div');
-    card.className = 'item-card';
-    card.dataset.itemId = String(item.id);
+function commitDraftItem() {
+  const draft = getDraftItem();
+  if (!draft.hasAnyValue) {
+    showToast('Enter description, rate, or weight first');
+    draftDescEl.focus();
+    return;
+  }
 
-    const topBar = document.createElement('div');
-    topBar.className = 'item-top-bar';
-
-    const badge = document.createElement('span');
-    badge.className = 'item-badge';
-    badge.textContent = `Item #${index + 1}`;
-    topBar.appendChild(badge);
-
-    if (items.length > 1) {
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'item-remove-btn';
-      removeBtn.textContent = 'Remove';
-      removeBtn.setAttribute('aria-label', `Remove item ${index + 1}`);
-      removeBtn.addEventListener('click', () => {
-        items = items.filter((it) => it.id !== item.id);
-        renderItemsList();
-        updateLiveTotals();
-      });
-      topBar.appendChild(removeBtn);
-    }
-
-    // Description field
-    const descField = document.createElement('div');
-    descField.className = 'field';
-    const descLabel = document.createElement('label');
-    descLabel.htmlFor = `item-desc-${item.id}`;
-    descLabel.textContent = 'Description';
-    const descInput = document.createElement('input');
-    descInput.type = 'text';
-    descInput.id = `item-desc-${item.id}`;
-    descInput.placeholder = 'e.g. 1ပေပတ်လည်';
-    descInput.value = item.description;
-    descInput.enterKeyhint = 'next';
-    descInput.addEventListener('input', (e) => {
-      item.description = e.target.value;
-    });
-    descField.append(descLabel, descInput);
-
-    // Qty, Rate, Kg grid
-    const metricsGrid = document.createElement('div');
-    metricsGrid.className = 'item-metrics-grid';
-
-    const makeMetric = (labelText, key, placeholder, inputMode) => {
-      const wrap = document.createElement('div');
-      wrap.className = 'field';
-      const lbl = document.createElement('label');
-      lbl.htmlFor = `item-${key}-${item.id}`;
-      lbl.textContent = labelText;
-      const inp = document.createElement('input');
-      inp.type = 'text';
-      inp.id = `item-${key}-${item.id}`;
-      inp.inputMode = inputMode;
-      inp.placeholder = placeholder;
-      inp.value = item[key];
-      inp.enterKeyhint = 'next';
-      inp.addEventListener('input', (e) => {
-        item[key] = e.target.value;
-        updateLiveTotals();
-      });
-      wrap.append(lbl, inp);
-      return wrap;
-    };
-
-    metricsGrid.append(
-      makeMetric('Qty', 'qty', '1', 'numeric'),
-      makeMetric('Rate', 'rate', '150', 'decimal'),
-      makeMetric('Kg', 'kg', '3.00', 'decimal')
-    );
-
-    // Mode toggle + Line total
-    const footerBar = document.createElement('div');
-    footerBar.className = 'item-footer-bar';
-
-    const modeSwitch = document.createElement('div');
-    modeSwitch.className = 'mode-switch';
-    modeSwitch.setAttribute('role', 'group');
-    modeSwitch.setAttribute('aria-label', 'Calculation mode');
-
-    const kgBtn = document.createElement('button');
-    kgBtn.type = 'button';
-    kgBtn.className = 'mode-btn';
-    kgBtn.textContent = 'Rate × Kg';
-    kgBtn.setAttribute('aria-pressed', String(item.mode === 'kg'));
-
-    const qtyBtn = document.createElement('button');
-    qtyBtn.type = 'button';
-    qtyBtn.className = 'mode-btn';
-    qtyBtn.textContent = 'Rate × Qty';
-    qtyBtn.setAttribute('aria-pressed', String(item.mode === 'qty'));
-
-    kgBtn.addEventListener('click', () => {
-      item.mode = 'kg';
-      kgBtn.setAttribute('aria-pressed', 'true');
-      qtyBtn.setAttribute('aria-pressed', 'false');
-      updateLiveTotals();
-    });
-    qtyBtn.addEventListener('click', () => {
-      item.mode = 'qty';
-      qtyBtn.setAttribute('aria-pressed', 'true');
-      kgBtn.setAttribute('aria-pressed', 'false');
-      updateLiveTotals();
-    });
-
-    modeSwitch.append(kgBtn, qtyBtn);
-
-    const lineTotalEl = document.createElement('span');
-    lineTotalEl.className = 'item-line-total';
-    lineTotalEl.dataset.lineTotal = String(item.id);
-    lineTotalEl.textContent = formatMoney(computeLineTotal(item), currency);
-
-    footerBar.append(modeSwitch, lineTotalEl);
-
-    card.append(topBar, descField, metricsGrid, footerBar);
-    itemsListEl.appendChild(card);
+  addedItems.push({
+    id: nextItemId++,
+    description: draft.description || `Item ${addedItems.length + 1}`,
+    qty: draft.qty,
+    rate: draft.rate,
+    kg: draft.kg,
+    mode: draft.mode,
+    lineTotal: draft.lineTotal,
   });
+
+  clearDraftInputs();
+  renderAddedItems();
+  updateLiveTotals();
+  showToast(`Added item #${addedItems.length}`);
+  draftDescEl.focus();
 }
 
 function resetForm() {
   invoiceForm.reset();
-  submittedDateEl.value = todayISO();
-  dueDateEl.value = '';
+  submittedDate = todayISO();
+  dueDate = '';
   paymentNotesEl.value = DEFAULT_NOTES;
   signNameEl.value = '';
-  items = [createEmptyItem()];
-  renderItemsList();
+  addedItems = [];
+  clearDraftInputs();
+  updateDateButtons();
+  renderAddedItems();
   updateLiveTotals();
-}
-
-function collectVoucherData() {
-  const totals = computeTotals();
-  const normalizedItems = items.map((item) => ({
-    description: item.description.trim() || 'Cargo Item',
-    qty: parseNum(item.qty),
-    rate: parseNum(item.rate),
-    kg: parseNum(item.kg),
-    mode: item.mode,
-    lineTotal: computeLineTotal(item),
-  }));
-
-  return {
-    currency: totals.currency,
-    adjSign: totals.adjSign,
-    customerName: customerNameEl.value.trim(),
-    address: customerAddressEl.value.trim(),
-    batchOrder: batchOrderEl.value.trim(),
-    invoiceNo: invoiceNoEl.value.trim(),
-    submittedDate: submittedDateEl.value,
-    dueDate: dueDateEl.value,
-    items: normalizedItems,
-    notes: paymentNotesEl.value.trim(),
-    signName: signNameEl.value.trim(),
-    totals,
-  };
 }
 
 function sanitizeFilenamePart(str) {
@@ -343,7 +446,27 @@ function sanitizeFilenamePart(str) {
 }
 
 async function generateAndShowVoucher() {
-  const data = collectVoucherData();
+  const totals = computeTotals();
+  const effectiveItems = getEffectiveItems();
+  const finalItems = effectiveItems.length > 0
+    ? effectiveItems
+    : [{ description: 'Cargo Item', qty: 1, rate: 0, kg: 0, mode: 'kg', lineTotal: 0 }];
+
+  const data = {
+    currency: totals.currency,
+    adjSign: totals.adjSign,
+    customerName: customerNameEl.value.trim(),
+    address: customerAddressEl.value.trim(),
+    batchOrder: batchOrderEl.value.trim(),
+    invoiceNo: invoiceNoEl.value.trim(),
+    submittedDate,
+    dueDate,
+    items: finalItems,
+    notes: paymentNotesEl.value.trim(),
+    signName: signNameEl.value.trim(),
+    totals,
+  };
+
   const invPart = sanitizeFilenamePart(data.invoiceNo) || sanitizeFilenamePart(data.customerName) || todayISO();
   latestFilename = `SK-Invoice-${invPart}.png`;
 
@@ -354,18 +477,99 @@ async function generateAndShowVoucher() {
   voucherPreviewImg.src = dataUrl;
   printVoucherImg.src = dataUrl;
 
-  formView.hidden = true;
-  previewView.hidden = false;
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  setActiveView('preview');
 }
 
 // =========================================================
 // EVENT LISTENERS
 // =========================================================
-invoiceForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  await generateAndShowVoucher();
+tabDetails.addEventListener('click', () => setActiveView('details'));
+tabItems.addEventListener('click', () => setActiveView('items'));
+nextToItemsBtn.addEventListener('click', () => setActiveView('items'));
+backToItemsBtn.addEventListener('click', () => setActiveView('items'));
+backToDetailsBtn.addEventListener('click', () => setActiveView('details'));
+
+submittedDateBtn.addEventListener('click', () => openCalendar('submitted'));
+dueDateBtn.addEventListener('click', () => openCalendar('due'));
+
+calPrevBtn.addEventListener('click', () => {
+  if (calMonth === 0) {
+    calYear -= 1;
+    calMonth = 11;
+  } else {
+    calMonth -= 1;
+  }
+  renderCalendarGrid();
 });
+
+calNextBtn.addEventListener('click', () => {
+  if (calMonth === 11) {
+    calYear += 1;
+    calMonth = 0;
+  } else {
+    calMonth += 1;
+  }
+  renderCalendarGrid();
+});
+
+calTodayBtn.addEventListener('click', () => {
+  const today = todayISO();
+  if (activeCalTarget === 'submitted') {
+    submittedDate = today;
+  } else {
+    dueDate = today;
+  }
+  updateDateButtons();
+  calendarDialog.close();
+});
+
+calClearBtn.addEventListener('click', () => {
+  dueDate = '';
+  updateDateButtons();
+  calendarDialog.close();
+});
+
+calCloseBtn.addEventListener('click', () => calendarDialog.close());
+calendarDialog.addEventListener('click', (e) => {
+  if (e.target === calendarDialog) calendarDialog.close();
+});
+
+// Stepper +/- Buttons (Eagle Plastic Tactile UX)
+document.querySelectorAll('[data-stepper]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const field = btn.dataset.stepper;
+    const delta = parseFloat(btn.dataset.delta);
+    const inputEl = field === 'qty' ? draftQtyEl : field === 'rate' ? draftRateEl : draftKgEl;
+    const current = parseNum(inputEl.value);
+    const next = Math.max(0, Math.round((current + delta) * 100) / 100);
+    inputEl.value = field === 'kg' ? (next > 0 ? next.toFixed(2) : '') : (next > 0 ? String(next) : '');
+    updateLiveTotals();
+  });
+});
+
+// Auto-select numeric input on focus for instant one-hand overwrite
+[draftQtyEl, draftRateEl, draftKgEl, adjustmentsEl, exchangeRateEl, doorToDoorEl].forEach((el) => {
+  el.addEventListener('focus', () => el.select());
+  el.addEventListener('input', updateLiveTotals);
+});
+
+draftDescEl.addEventListener('input', updateLiveTotals);
+
+modeKgBtn.addEventListener('click', () => {
+  draftMode = 'kg';
+  modeKgBtn.setAttribute('aria-pressed', 'true');
+  modeQtyBtn.setAttribute('aria-pressed', 'false');
+  updateLiveTotals();
+});
+
+modeQtyBtn.addEventListener('click', () => {
+  draftMode = 'qty';
+  modeQtyBtn.setAttribute('aria-pressed', 'true');
+  modeKgBtn.setAttribute('aria-pressed', 'false');
+  updateLiveTotals();
+});
+
+addItemBtn.addEventListener('click', commitDraftItem);
 
 invoiceForm.addEventListener('change', (e) => {
   if (e.target.name === 'currency' || e.target.name === 'adjSign') {
@@ -373,42 +577,24 @@ invoiceForm.addEventListener('change', (e) => {
   }
 });
 
-[adjustmentsEl, exchangeRateEl, doorToDoorEl].forEach((el) => {
-  el.addEventListener('input', updateLiveTotals);
-});
-
-addItemBtn.addEventListener('click', () => {
-  const newItem = createEmptyItem();
-  items.push(newItem);
-  renderItemsList();
-  updateLiveTotals();
-  const newInput = document.getElementById(`item-desc-${newItem.id}`);
-  if (newInput) newInput.focus();
+invoiceForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await generateAndShowVoucher();
 });
 
 resetBtn.addEventListener('click', () => {
   resetForm();
-  previewView.hidden = true;
-  formView.hidden = false;
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  setActiveView('details');
   showToast('Form cleared');
-});
-
-backToEditBtn.addEventListener('click', () => {
-  previewView.hidden = true;
-  formView.hidden = false;
-  window.scrollTo({ top: 0, behavior: 'instant' });
 });
 
 newVoucherBtn.addEventListener('click', () => {
   resetForm();
-  previewView.hidden = true;
-  formView.hidden = false;
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  setActiveView('details');
   showToast('Ready for a new voucher');
 });
 
-// Share Voucher (Native Web Share API with PNG File)
+// Share / Save / Copy / Print
 shareBtn.addEventListener('click', async () => {
   if (!latestVoucherBlob) return;
   const file = new File([latestVoucherBlob], latestFilename, { type: 'image/png' });
@@ -428,7 +614,6 @@ shareBtn.addEventListener('click', async () => {
     }
   }
 
-  // Fallback: save PNG directly
   triggerDownload();
   showToast('Image saved — ready to share');
 });
@@ -443,13 +628,11 @@ function triggerDownload() {
   a.remove();
 }
 
-// Save PNG
 saveBtn.addEventListener('click', () => {
   triggerDownload();
   showToast(`Saved ${latestFilename}`);
 });
 
-// Copy Image to Clipboard
 copyBtn.addEventListener('click', async () => {
   if (!latestVoucherBlob) return;
   if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
@@ -466,13 +649,12 @@ copyBtn.addEventListener('click', async () => {
   showToast('Copy not supported here — use Share or Save PNG');
 });
 
-// Print / Save PDF
 printBtn.addEventListener('click', () => {
   window.print();
 });
 
 // =========================================================
-// PWA INSTALL PROMPT (iOS, Android, Windows) & SERVICE WORKER
+// PWA INSTALL PROMPT & SERVICE WORKER
 // =========================================================
 function isStandalone() {
   return (
@@ -491,9 +673,7 @@ function isIOS() {
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  if (!isStandalone()) {
-    installBtn.hidden = false;
-  }
+  if (!isStandalone()) installBtn.hidden = false;
 });
 
 window.addEventListener('appinstalled', () => {
@@ -517,10 +697,7 @@ installBtn.addEventListener('click', async () => {
   }
 });
 
-closeInstallDialog.addEventListener('click', () => {
-  installDialog.close();
-});
-
+closeInstallDialog.addEventListener('click', () => installDialog.close());
 installDialog.addEventListener('click', (e) => {
   if (e.target === installDialog) installDialog.close();
 });
@@ -531,5 +708,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// Initialize fresh stateless form on load
+// Start fresh on load
 resetForm();
+setActiveView('details');
