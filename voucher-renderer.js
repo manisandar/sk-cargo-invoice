@@ -171,6 +171,10 @@ export async function renderVoucherToCanvas(canvas, data) {
       label: 'Exchange Rate',
       value: `× ${t.exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}`,
     });
+    summaryRows.push({
+      label: 'Subtotal (MMK)',
+      value: formatMMK(t.convertedMMK),
+    });
   }
   if (t.doorToDoorMMK > 0) {
     summaryRows.push({

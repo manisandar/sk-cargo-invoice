@@ -61,6 +61,8 @@ const signNameEl = document.getElementById('sign-name');
 const bdSubtotal = document.getElementById('bd-subtotal');
 const bdFxRow = document.getElementById('bd-fx-row');
 const bdFx = document.getElementById('bd-fx');
+const bdConvertedRow = document.getElementById('bd-converted-row');
+const bdConverted = document.getElementById('bd-converted');
 const bdDtdRow = document.getElementById('bd-dtd-row');
 const bdDtd = document.getElementById('bd-dtd');
 const bdDiscRow = document.getElementById('bd-disc-row');
@@ -318,12 +320,13 @@ function computeTotals() {
   const discount = parseNum(discountInputEl.value);
   const hasExchange = exchangeRate > 0;
 
+  let convertedMMK = 0;
   let finalTHB = 0;
   let finalMMK = 0;
 
   if (hasExchange) {
     // Exchange rate added: subtotal converts to MMK, Door to Door (MMK) added, Discount (MMK) deducted
-    const convertedMMK = subtotalTHB * exchangeRate;
+    convertedMMK = subtotalTHB * exchangeRate;
     finalMMK = Math.max(0, convertedMMK + doorToDoorMMK - discount);
   } else {
     // No exchange rate: Subtotal - Discount in THB; Door to Door shown on 2nd line in MMK
@@ -335,6 +338,7 @@ function computeTotals() {
     subtotalTHB,
     exchangeRate,
     hasExchange,
+    convertedMMK,
     doorToDoorMMK,
     discount,
     finalTHB,
@@ -451,8 +455,11 @@ function updateLiveTotals() {
   if (t.hasExchange) {
     bdFxRow.hidden = false;
     bdFx.textContent = `× ${t.exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}`;
+    bdConvertedRow.hidden = false;
+    bdConverted.textContent = formatMMK(t.convertedMMK);
   } else {
     bdFxRow.hidden = true;
+    bdConvertedRow.hidden = true;
   }
 
   if (t.doorToDoorMMK > 0) {
