@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sk-cargo-invoice-v3';
+const CACHE_NAME = 'sk-cargo-invoice-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -36,9 +36,24 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // Cache-first for same-origin static assets & Google Fonts
+  // Network-first for same-origin app files so updates appear immediately, with offline cache fallback
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Cache-first for Google Fonts
   if (
-    url.origin === self.location.origin ||
     url.origin === 'https://fonts.googleapis.com' ||
     url.origin === 'https://fonts.gstatic.com'
   ) {

@@ -92,11 +92,15 @@ const calNextBtn = document.getElementById('cal-next-btn');
 const calMonthLabel = document.getElementById('cal-month-label');
 const calendarDaysEl = document.getElementById('calendar-days');
 
+const composerHeading = document.getElementById('composer-heading');
+const addItemBtnLabel = addItemBtn.querySelector('span');
+
 // State (Stateless — starts fresh each time)
 let submittedDate = '';
 let dueDate = '';
 let draftMode = 'kg';
 let addedItems = [];
+let editingItemId = null;
 let nextItemId = 1;
 
 let activeCalTarget = 'submitted';
@@ -276,6 +280,21 @@ function getDraftItem() {
 
 function getEffectiveItems() {
   const draft = getDraftItem();
+  if (editingItemId !== null) {
+    return addedItems.map((item, idx) =>
+      item.id === editingItemId
+        ? {
+            id: item.id,
+            description: draft.description || `Item ${idx + 1}`,
+            qty: draft.qty,
+            rate: draft.rate,
+            kg: draft.kg,
+            mode: draft.mode,
+            lineTotal: draft.lineTotal,
+          }
+        : item
+    );
+  }
   const list = [...addedItems];
   if (draft.hasAnyValue) {
     list.push({
@@ -323,6 +342,24 @@ function computeTotals() {
   };
 }
 
+function startEditingItem(item, index) {
+  editingItemId = item.id;
+  draftDescEl.value = item.description;
+  draftQtyEl.value = item.qty > 0 ? String(item.qty) : '';
+  draftRateEl.value = item.rate > 0 ? String(item.rate) : '';
+  draftKgEl.value = item.kg > 0 ? item.kg.toFixed(2) : '';
+  draftMode = item.mode || 'kg';
+  modeKgBtn.setAttribute('aria-pressed', String(draftMode === 'kg'));
+  modeQtyBtn.setAttribute('aria-pressed', String(draftMode === 'qty'));
+
+  composerHeading.textContent = `Editing Item #${index + 1}`;
+  if (addItemBtnLabel) addItemBtnLabel.textContent = 'Update Item';
+
+  renderAddedItems();
+  updateLiveTotals();
+  draftDescEl.focus();
+}
+
 function renderAddedItems() {
   if (addedItems.length === 0) {
     addedItemsCard.hidden = true;
@@ -331,7 +368,7 @@ function renderAddedItems() {
   }
 
   addedItemsCard.hidden = false;
-  addedItemsCount.textContent = `Added Items (${addedItems.length})`;
+  addedItemsCount.textContent = `Added Items (${addedItems.length}) · Tap to edit`;
   const addedSub = addedItems.reduce((sum, it) => sum + it.lineTotal, 0);
   itemsSubtotalPill.textContent = formatTHB(addedSub);
 
@@ -339,6 +376,20 @@ function renderAddedItems() {
   addedItems.forEach((item, idx) => {
     const row = document.createElement('div');
     row.className = 'added-item-row';
+    if (item.id === editingItemId) {
+      row.classList.add('is-editing');
+    }
+    row.setAttribute('role', 'button');
+    row.setAttribute('tabindex', '0');
+    row.setAttribute('aria-label', `Edit ${item.description}`);
+
+    row.addEventListener('click', () => startEditingItem(item, idx));
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        startEditingItem(item, idx);
+      }
+    });
 
     const info = document.createElement('div');
     info.className = 'added-item-info';
@@ -368,7 +419,11 @@ function renderAddedItems() {
     rmBtn.className = 'remove-chip-btn';
     rmBtn.textContent = '✕';
     rmBtn.setAttribute('aria-label', `Remove ${item.description}`);
-    rmBtn.addEventListener('click', () => {
+    rmBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (editingItemId === item.id) {
+        clearDraftInputs();
+      }
       addedItems = addedItems.filter((it) => it.id !== item.id);
       renderAddedItems();
       updateLiveTotals();
@@ -441,6 +496,7 @@ function updateLiveTotals() {
 }
 
 function clearDraftInputs() {
+  editingItemId = null;
   draftDescEl.value = '';
   draftQtyEl.value = '1';
   draftRateEl.value = '';
@@ -448,6 +504,8 @@ function clearDraftInputs() {
   draftMode = 'kg';
   modeKgBtn.setAttribute('aria-pressed', 'true');
   modeQtyBtn.setAttribute('aria-pressed', 'false');
+  composerHeading.textContent = 'Item Entry';
+  if (addItemBtnLabel) addItemBtnLabel.textContent = 'Add Item & Enter Next';
 }
 
 function commitDraftItem() {
@@ -456,6 +514,26 @@ function commitDraftItem() {
     showToast('Enter description, rate, or weight first');
     draftDescEl.focus();
     return;
+  }
+
+  if (editingItemId !== null) {
+    const idx = addedItems.findIndex((it) => it.id === editingItemId);
+    if (idx !== -1) {
+      addedItems[idx] = {
+        id: editingItemId,
+        description: draft.description || `Item ${idx + 1}`,
+        qty: draft.qty,
+        rate: draft.rate,
+        kg: draft.kg,
+        mode: draft.mode,
+        lineTotal: draft.lineTotal,
+      };
+      clearDraftInputs();
+      renderAddedItems();
+      updateLiveTotals();
+      showToast(`Updated item #${idx + 1}`);
+      return;
+    }
   }
 
   addedItems.push({
@@ -600,10 +678,39 @@ document.querySelectorAll('[data-stepper]').forEach((btn) => {
   });
 });
 
-// Auto-select numeric input on focus
-[draftQtyEl, draftRateEl, draftKgEl, exchangeRateEl, doorToDoorEl, discountInputEl].forEach((el) => {
+function toLatinDigits(str) {
+  return String(str || '').replace(/[၀-၉]/g, (d) => String(d.charCodeAt(0) - 0x1040));
+}
+
+function sanitizeInteger(str) {
+  return toLatinDigits(str).replace(/[^0-9]/g, '');
+}
+
+function sanitizeDecimal(str) {
+  const cleaned = toLatinDigits(str).replace(/[^0-9.]/g, '');
+  const firstDot = cleaned.indexOf('.');
+  if (firstDot === -1) return cleaned;
+  return cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+}
+
+// Strict integer-only inputs (0-9 only)
+[batchOrderEl, invoiceNoEl, draftQtyEl].forEach((el) => {
   el.addEventListener('focus', () => el.select());
-  el.addEventListener('input', updateLiveTotals);
+  el.addEventListener('input', () => {
+    const clean = sanitizeInteger(el.value);
+    if (el.value !== clean) el.value = clean;
+    if (el === draftQtyEl) updateLiveTotals();
+  });
+});
+
+// Strict decimal-only inputs (0-9 and single decimal point only)
+[draftRateEl, draftKgEl, exchangeRateEl, doorToDoorEl, discountInputEl].forEach((el) => {
+  el.addEventListener('focus', () => el.select());
+  el.addEventListener('input', () => {
+    const clean = sanitizeDecimal(el.value);
+    if (el.value !== clean) el.value = clean;
+    updateLiveTotals();
+  });
 });
 
 draftDescEl.addEventListener('input', updateLiveTotals);

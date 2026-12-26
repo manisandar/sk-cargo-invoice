@@ -293,6 +293,14 @@ h1, h2, h3 {
   padding: 10px 14px;
 }
 
+.big-text-input.compact-textarea {
+  font-size: 1rem;
+  min-block-size: 68px;
+  padding: 10px 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
 .big-text-input.text-center {
   text-align: center;
   padding-inline: 10px;
@@ -443,9 +451,20 @@ h1, h2, h3 {
   justify-content: space-between;
   gap: 10px;
   background: var(--surface-soft);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 14px;
   padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.added-item-row:active {
+  background: var(--navy-soft);
+}
+
+.added-item-row.is-editing {
+  border-color: var(--sky);
+  background: var(--sky-soft);
 }
 
 .added-item-info {

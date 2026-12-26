@@ -185,9 +185,16 @@ export async function renderVoucherToCanvas(canvas, data) {
     });
   }
 
+  const notesW = 550;
+  ctxMeasure.font = `700 22px ${FONT_SANS}`;
+  const noteLines = data.notes && data.notes.trim()
+    ? wrapText(ctxMeasure, data.notes, notesW - 44)
+    : [];
+  const notesNeededH = noteLines.length > 0 ? 56 + noteLines.length * 32 + 22 : 0;
+
   const hasSecondTotalLine = !t.hasExchange && t.doorToDoorMMK > 0;
   const totalBarH = hasSecondTotalLine ? 84 : 58;
-  const summaryBlockH = Math.max(196, summaryRows.length * 38 + totalBarH + 34);
+  const summaryBlockH = Math.max(196, summaryRows.length * 38 + totalBarH + 34, notesNeededH);
   const H = Math.max(1680, 465 + tableBodyH + 74 + summaryBlockH + 285);
 
   canvas.width = W;
@@ -369,11 +376,10 @@ export async function renderVoucherToCanvas(canvas, data) {
 
   // 6. PAYMENT NOTES & SUMMARY TOTALS ROW
   const summaryTop = tableBottom + 24;
-  const notesW = 550;
   const totalsX = PAD + notesW + 28;
   const totalsW = CONTENT_W - notesW - 28;
 
-  if (data.notes && data.notes.trim()) {
+  if (noteLines.length > 0) {
     ctx.save();
     drawRoundedRect(ctx, PAD, summaryTop, notesW, summaryBlockH, 14);
     ctx.fillStyle = '#fff8f8';
@@ -390,8 +396,7 @@ export async function renderVoucherToCanvas(canvas, data) {
 
     ctx.font = `700 22px ${FONT_SANS}`;
     ctx.fillStyle = '#7f1d1d';
-    const noteLines = wrapText(ctx, data.notes, notesW - 44);
-    noteLines.slice(0, 4).forEach((line, i) => {
+    noteLines.forEach((line, i) => {
       ctx.fillText(line, PAD + 22, summaryTop + 56 + i * 32);
     });
     ctx.restore();
