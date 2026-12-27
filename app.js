@@ -586,6 +586,8 @@ function commitDraftItem() {
 }
 
 function resetForm() {
+  editingVoucherId = null;
+  setCreateButtonLabel();
   invoiceForm.reset();
   submittedDate = todayISO();
   dueDate = '';
@@ -708,6 +710,59 @@ deleteConfirmBtn.addEventListener('click', () => {
   }
 });
 
+const createVoucherBtnLabel = document.querySelector('#create-voucher-btn span');
+let editingVoucherId = null;
+
+function setCreateButtonLabel() {
+  if (createVoucherBtnLabel) {
+    createVoucherBtnLabel.textContent = editingVoucherId ? 'Update Voucher' : 'Create Voucher';
+  }
+}
+
+function editHistoryVoucher(v) {
+  editingVoucherId = v.id || null;
+  setCreateButtonLabel();
+
+  customerNameEl.value = v.customerName || '';
+  customerAddressEl.value = v.address || '';
+
+  // Strip auto "SK " prefix so the SK prefix input shows just the number
+  const rawBatch = String(v.batchOrder || '').replace(/^sk\s*/i, '').trim();
+  batchOrderEl.value = rawBatch;
+
+  // Strip trailing /YY year suffix so Invoice # input stays clean
+  const rawInv = String(v.invoiceNo || '').replace(/\/\d{2}$/, '').trim();
+  invoiceNoEl.value = rawInv;
+
+  submittedDate = v.submittedDate || todayISO();
+  dueDate = v.dueDate || '';
+  updateDateButtons();
+
+  // Load saved items into addedItems
+  addedItems = (v.items || []).map((it) => ({
+    id: nextItemId++,
+    description: it.description || '',
+    qty: Number(it.qty) || 0,
+    rate: Number(it.rate) || 0,
+    kg: Number(it.kg) || 0,
+    mode: it.mode === 'qty' ? 'qty' : 'kg',
+    lineTotal: Number(it.lineTotal) || 0,
+  }));
+  clearDraftInputs();
+  renderAddedItems();
+
+  const t = v.totals || {};
+  exchangeRateEl.value = t.exchangeRate > 0 ? String(t.exchangeRate) : '';
+  doorToDoorEl.value = t.doorToDoorMMK > 0 ? String(t.doorToDoorMMK) : '';
+  discountInputEl.value = t.discount > 0 ? String(t.discount) : '';
+  paymentNotesEl.value = v.notes || '';
+  signNameEl.value = v.signName || '';
+
+  updateLiveTotals();
+  setActiveView('details');
+  showToast(`Editing ${v.invoiceNo || v.customerName || 'voucher'}`);
+}
+
 function renderHistoryList() {
   const q = (historySearchEl.value || '').trim().toLowerCase();
   const filtered = historyVouchers.filter((v) => {
@@ -739,10 +794,8 @@ function renderHistoryList() {
   historyStatusEl.hidden = true;
 
   filtered.forEach((v) => {
-    const card = document.createElement('div');
+    const card = document.createElement('article');
     card.className = 'history-card';
-    card.setAttribute('role', 'button');
-    card.setAttribute('tabindex', '0');
 
     const top = document.createElement('div');
     top.className = 'history-card-top';
@@ -803,37 +856,35 @@ function renderHistoryList() {
       }
     }
 
-    const actions = document.createElement('div');
-    actions.className = 'history-card-actions';
+    bottom.appendChild(totalWrap);
 
-    const hint = document.createElement('span');
-    hint.className = 'history-open-hint';
-    hint.textContent = 'View →';
+    // Consistent 3-Button Row: View | Edit | Delete
+    const btnRow = document.createElement('div');
+    btnRow.className = 'history-btn-row';
+
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'history-btn history-btn-view';
+    viewBtn.innerHTML =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>View</span>';
+    viewBtn.addEventListener('click', () => openVoucherPreview(v, 'history'));
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'history-btn history-btn-edit';
+    editBtn.innerHTML =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg><span>Edit</span>';
+    editBtn.addEventListener('click', () => editHistoryVoucher(v));
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'history-delete-btn';
-    delBtn.setAttribute('aria-label', `Delete voucher ${v.invoiceNo || ''}`.trim());
+    delBtn.className = 'history-btn history-btn-delete';
     delBtn.innerHTML =
-      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
-    delBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      promptDeleteVoucher(v);
-    });
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg><span>Delete</span>';
+    delBtn.addEventListener('click', () => promptDeleteVoucher(v));
 
-    actions.append(hint, delBtn);
-    bottom.append(totalWrap, actions);
-    card.append(top, customer, meta, bottom);
-
-    card.addEventListener('click', () => {
-      openVoucherPreview(v, 'history');
-    });
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openVoucherPreview(v, 'history');
-      }
-    });
+    btnRow.append(viewBtn, editBtn, delBtn);
+    card.append(top, customer, meta, bottom, btnRow);
 
     historyListEl.appendChild(card);
   });
@@ -857,6 +908,32 @@ async function loadOnlineHistory() {
   }
 }
 
+async function updateVoucherInSheets(oldId, voucher) {
+  try {
+    // Delete old row first, then append updated row (works with existing Apps Script)
+    await fetch(SHEETS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'delete', id: oldId }),
+    });
+    const res = await fetch(SHEETS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ voucher }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.ok !== false) {
+      historyVouchers = [voucher, ...historyVouchers.filter((v) => v.id !== oldId && v.id !== voucher.id)];
+      if (historyLoaded) renderHistoryList();
+      showToast('Voucher updated in online history');
+    } else {
+      showToast('Voucher ready (cloud update failed)');
+    }
+  } catch {
+    showToast('Voucher ready (offline — not synced)');
+  }
+}
+
 async function generateAndShowVoucher() {
   const totals = computeTotals();
   const effectiveItems = getEffectiveItems();
@@ -867,9 +944,10 @@ async function generateAndShowVoucher() {
 
   const formattedInvoice = formatInvoiceNumber(invoiceNoEl.value);
   const formattedBatch = formatBatchOrder(batchOrderEl.value);
+  const wasEditingId = editingVoucherId;
 
   const data = {
-    id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: wasEditingId || `v_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     createdAt: new Date().toISOString(),
     customerName: customerNameEl.value.trim(),
     address: customerAddressEl.value.trim(),
@@ -883,8 +961,15 @@ async function generateAndShowVoucher() {
     totals,
   };
 
+  editingVoucherId = data.id;
+  setCreateButtonLabel();
+
   await openVoucherPreview(data, 'extras');
-  saveVoucherToSheets(data);
+  if (wasEditingId) {
+    updateVoucherInSheets(wasEditingId, data);
+  } else {
+    saveVoucherToSheets(data);
+  }
 }
 
 // =========================================================

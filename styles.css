@@ -865,17 +865,9 @@ h1, h2, h3 {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  cursor: pointer;
   font: inherit;
   color: var(--text);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
-  transition: border-color 0.15s ease, transform 0.1s ease;
-}
-
-.history-card:active {
-  transform: scale(0.985);
-  border-color: var(--sky);
-  background: var(--surface-soft);
 }
 
 .history-card-top {
@@ -930,7 +922,7 @@ h1, h2, h3 {
 
 .history-card-bottom {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding-top: 6px;
@@ -957,36 +949,49 @@ h1, h2, h3 {
   font-variant-numeric: tabular-nums;
 }
 
-.history-open-hint {
-  font-size: 0.8125rem;
-  font-weight: 800;
-  color: var(--navy);
-}
-
-.history-card-actions {
-  display: flex;
-  align-items: center;
+/* Consistent 3-Button Action Row: View | Edit | Delete */
+.history-btn-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  padding-top: 4px;
 }
 
-.history-delete-btn {
+.history-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 40px;
-  block-size: 40px;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 10px;
   border-radius: 12px;
-  border: 1px solid rgba(225, 29, 72, 0.22);
-  background: var(--danger-soft);
-  color: var(--danger);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 800;
   cursor: pointer;
-  flex-shrink: 0;
   transition: transform 0.1s ease, background-color 0.15s ease;
 }
 
-.history-delete-btn:active {
-  transform: scale(0.94);
-  background: #ffe4e6;
+.history-btn:active {
+  transform: scale(0.96);
+}
+
+.history-btn-view {
+  border: 1.5px solid rgba(22, 61, 112, 0.2);
+  background: var(--navy-soft);
+  color: var(--navy);
+}
+
+.history-btn-edit {
+  border: 1.5px solid rgba(2, 132, 199, 0.25);
+  background: var(--sky-soft);
+  color: #0369a1;
+}
+
+.history-btn-delete {
+  border: 1.5px solid rgba(225, 29, 72, 0.22);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .confirm-dialog-body {

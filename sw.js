@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sk-cargo-invoice-v9';
+const CACHE_NAME = 'sk-cargo-invoice-v10';
 const CORE_ASSETS = [
   './',
   './index.html',
