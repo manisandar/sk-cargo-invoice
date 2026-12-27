@@ -648,6 +648,66 @@ async function saveVoucherToSheets(voucher) {
   }
 }
 
+const deleteDialog = document.getElementById('delete-dialog');
+const deleteDialogDesc = document.getElementById('delete-dialog-desc');
+const deleteCancelBtn = document.getElementById('delete-cancel-btn');
+const deleteConfirmBtn = document.getElementById('delete-confirm-btn');
+let pendingDeleteVoucher = null;
+
+function promptDeleteVoucher(voucher) {
+  pendingDeleteVoucher = voucher;
+  const label = [voucher.invoiceNo, voucher.customerName].filter(Boolean).join(' · ') || 'this voucher';
+  deleteDialogDesc.textContent = `Delete "${label}" permanently from online history?`;
+  deleteConfirmBtn.disabled = false;
+  deleteConfirmBtn.textContent = 'Delete';
+  deleteDialog.showModal();
+}
+
+async function deleteVoucherFromSheets(voucher) {
+  deleteConfirmBtn.disabled = true;
+  deleteConfirmBtn.textContent = 'Deleting...';
+  try {
+    const res = await fetch(SHEETS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'delete', id: voucher.id }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.ok !== false) {
+      historyVouchers = historyVouchers.filter((v) => v.id !== voucher.id);
+      renderHistoryList();
+      deleteDialog.close();
+      showToast('Voucher deleted');
+    } else {
+      deleteConfirmBtn.disabled = false;
+      deleteConfirmBtn.textContent = 'Delete';
+      showToast('Could not delete — try refreshing');
+    }
+  } catch {
+    deleteConfirmBtn.disabled = false;
+    deleteConfirmBtn.textContent = 'Delete';
+    showToast('Offline — connect to internet to delete');
+  }
+}
+
+deleteCancelBtn.addEventListener('click', () => {
+  pendingDeleteVoucher = null;
+  deleteDialog.close();
+});
+
+deleteDialog.addEventListener('click', (e) => {
+  if (e.target === deleteDialog) {
+    pendingDeleteVoucher = null;
+    deleteDialog.close();
+  }
+});
+
+deleteConfirmBtn.addEventListener('click', () => {
+  if (pendingDeleteVoucher) {
+    deleteVoucherFromSheets(pendingDeleteVoucher);
+  }
+});
+
 function renderHistoryList() {
   const q = (historySearchEl.value || '').trim().toLowerCase();
   const filtered = historyVouchers.filter((v) => {
@@ -679,9 +739,10 @@ function renderHistoryList() {
   historyStatusEl.hidden = true;
 
   filtered.forEach((v) => {
-    const card = document.createElement('button');
-    card.type = 'button';
+    const card = document.createElement('div');
     card.className = 'history-card';
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
 
     const top = document.createElement('div');
     top.className = 'history-card-top';
@@ -742,15 +803,36 @@ function renderHistoryList() {
       }
     }
 
+    const actions = document.createElement('div');
+    actions.className = 'history-card-actions';
+
     const hint = document.createElement('span');
     hint.className = 'history-open-hint';
-    hint.textContent = 'View & Share →';
+    hint.textContent = 'View →';
 
-    bottom.append(totalWrap, hint);
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'history-delete-btn';
+    delBtn.setAttribute('aria-label', `Delete voucher ${v.invoiceNo || ''}`.trim());
+    delBtn.innerHTML =
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      promptDeleteVoucher(v);
+    });
+
+    actions.append(hint, delBtn);
+    bottom.append(totalWrap, actions);
     card.append(top, customer, meta, bottom);
 
     card.addEventListener('click', () => {
       openVoucherPreview(v, 'history');
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openVoucherPreview(v, 'history');
+      }
     });
 
     historyListEl.appendChild(card);

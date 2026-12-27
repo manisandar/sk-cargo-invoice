@@ -963,6 +963,72 @@ h1, h2, h3 {
   color: var(--navy);
 }
 
+.history-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 12px;
+  border: 1px solid rgba(225, 29, 72, 0.22);
+  background: var(--danger-soft);
+  color: var(--danger);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.history-delete-btn:active {
+  transform: scale(0.94);
+  background: #ffe4e6;
+}
+
+.confirm-dialog-body {
+  padding: 22px 20px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.confirm-dialog-title {
+  font-size: 1.1875rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.confirm-dialog-desc {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.confirm-dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.action-btn-danger {
+  border: 0;
+  background: var(--danger);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);
+}
+
+.action-btn-danger:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .primary-cta:active {
   transform: scale(0.98);
   background: var(--navy-dark);
