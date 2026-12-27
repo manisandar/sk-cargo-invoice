@@ -5,6 +5,9 @@ import {
   formatDisplayDate,
 } from './voucher-renderer.js';
 
+const SHEETS_API_URL =
+  'https://script.google.com/macros/s/AKfycbyifvZTcOgGR1Oa8KAp836vwCqnBkZK1tGJPN9mMc6W1F7_F0SjVeoniyZoSMWAXAbs/exec';
+
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -16,11 +19,19 @@ const stepTabs = document.getElementById('step-tabs');
 const tabDetails = document.getElementById('tab-details');
 const tabItems = document.getElementById('tab-items');
 const tabExtras = document.getElementById('tab-extras');
+const tabHistory = document.getElementById('tab-history');
 const detailsView = document.getElementById('details-view');
 const itemsView = document.getElementById('items-view');
 const extrasView = document.getElementById('extras-view');
+const historyView = document.getElementById('history-view');
 const previewView = document.getElementById('preview-view');
 const invoiceForm = document.getElementById('invoice-form');
+
+// History View Elements
+const historySearchEl = document.getElementById('history-search');
+const historyRefreshBtn = document.getElementById('history-refresh-btn');
+const historyStatusEl = document.getElementById('history-status');
+const historyListEl = document.getElementById('history-list');
 
 // Step 1 Inputs
 const customerNameEl = document.getElementById('customer-name');
@@ -162,10 +173,16 @@ function formatInvoiceNumber(raw) {
 // =========================================================
 // VIEW NAVIGATION (Details -> Items -> Total -> Preview)
 // =========================================================
+let historyVouchers = [];
+let historyLoaded = false;
+let previewReturnView = 'extras';
+let latestShareMeta = { invoiceNo: '', customerName: '' };
+
 function setActiveView(view) {
   detailsView.hidden = view !== 'details';
   itemsView.hidden = view !== 'items';
   extrasView.hidden = view !== 'extras';
+  historyView.hidden = view !== 'history';
   previewView.hidden = view !== 'preview';
   stepTabs.hidden = view === 'preview';
 
@@ -173,6 +190,7 @@ function setActiveView(view) {
     { el: tabDetails, key: 'details', sub: 'Step 1 of 3 · Details' },
     { el: tabItems, key: 'items', sub: 'Step 2 of 3 · Items' },
     { el: tabExtras, key: 'extras', sub: 'Step 3 of 3 · Total & Notes' },
+    { el: tabHistory, key: 'history', sub: 'Online Voucher History' },
   ];
 
   tabs.forEach(({ el, key, sub }) => {
@@ -188,6 +206,13 @@ function setActiveView(view) {
 
   if (view === 'preview') {
     headerSubtitle.textContent = 'Voucher Ready';
+    const backSpan = backToExtrasBtn.querySelector('span');
+    if (backSpan) {
+      backSpan.textContent = previewReturnView === 'history' ? 'History' : 'Edit';
+    }
+  }
+  if (view === 'history' && !historyLoaded) {
+    loadOnlineHistory();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -580,31 +605,17 @@ function sanitizeFilenamePart(str) {
     .replace(/^-+|-+$/g, '');
 }
 
-async function generateAndShowVoucher() {
-  const totals = computeTotals();
-  const effectiveItems = getEffectiveItems();
-  const finalItems =
-    effectiveItems.length > 0
-      ? effectiveItems
-      : [{ description: 'Cargo Item', qty: 1, rate: 0, kg: 0, mode: 'kg', lineTotal: 0 }];
-
-  const formattedInvoice = formatInvoiceNumber(invoiceNoEl.value);
-  const formattedBatch = formatBatchOrder(batchOrderEl.value);
-
-  const data = {
-    customerName: customerNameEl.value.trim(),
-    address: customerAddressEl.value.trim(),
-    batchOrder: formattedBatch,
-    invoiceNo: formattedInvoice,
-    submittedDate,
-    dueDate,
-    items: finalItems,
-    notes: paymentNotesEl.value.trim(),
-    signName: signNameEl.value.trim(),
-    totals,
+async function openVoucherPreview(data, returnTo = 'extras') {
+  previewReturnView = returnTo;
+  latestShareMeta = {
+    invoiceNo: data.invoiceNo || '',
+    customerName: data.customerName || '',
   };
 
-  const invPart = sanitizeFilenamePart(formattedInvoice) || sanitizeFilenamePart(data.customerName) || todayISO();
+  const invPart =
+    sanitizeFilenamePart(data.invoiceNo) ||
+    sanitizeFilenamePart(data.customerName) ||
+    todayISO();
   latestFilename = `SK-Invoice-${invPart}.png`;
 
   const { blob, dataUrl } = await renderVoucherToCanvas(voucherCanvas, data);
@@ -617,15 +628,199 @@ async function generateAndShowVoucher() {
   setActiveView('preview');
 }
 
+async function saveVoucherToSheets(voucher) {
+  try {
+    const res = await fetch(SHEETS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ voucher }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.ok !== false) {
+      historyVouchers = [voucher, ...historyVouchers.filter((v) => v.id !== voucher.id)];
+      if (historyLoaded) renderHistoryList();
+      showToast('Saved to online history');
+    } else {
+      showToast('Voucher ready (cloud save failed)');
+    }
+  } catch {
+    showToast('Voucher ready (offline — not synced)');
+  }
+}
+
+function renderHistoryList() {
+  const q = (historySearchEl.value || '').trim().toLowerCase();
+  const filtered = historyVouchers.filter((v) => {
+    if (!q) return true;
+    const itemText = (v.items || []).map((it) => it.description || '').join(' ');
+    const hay = [
+      v.invoiceNo,
+      v.batchOrder,
+      v.customerName,
+      v.address,
+      v.submittedDate,
+      itemText,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  historyListEl.innerHTML = '';
+
+  if (filtered.length === 0) {
+    historyStatusEl.hidden = false;
+    historyStatusEl.textContent = q
+      ? 'No matching vouchers found.'
+      : 'No vouchers saved in online history yet.';
+    return;
+  }
+
+  historyStatusEl.hidden = true;
+
+  filtered.forEach((v) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'history-card';
+
+    const top = document.createElement('div');
+    top.className = 'history-card-top';
+
+    const badges = document.createElement('div');
+    badges.className = 'history-badges';
+
+    const inv = document.createElement('span');
+    inv.className = 'history-inv';
+    inv.textContent = v.invoiceNo || 'No Inv #';
+    badges.appendChild(inv);
+
+    if (v.batchOrder) {
+      const batch = document.createElement('span');
+      batch.className = 'history-batch';
+      batch.textContent = v.batchOrder;
+      badges.appendChild(batch);
+    }
+
+    const dateEl = document.createElement('span');
+    dateEl.className = 'history-date';
+    dateEl.textContent = formatDisplayDate(v.submittedDate);
+
+    top.append(badges, dateEl);
+
+    const customer = document.createElement('div');
+    customer.className = 'history-customer';
+    customer.textContent = v.customerName || 'Unnamed Customer';
+
+    const meta = document.createElement('div');
+    meta.className = 'history-meta';
+    const itemsPreview = (v.items || [])
+      .map((it) => it.description)
+      .filter(Boolean)
+      .join(', ');
+    meta.textContent = [v.address, itemsPreview].filter(Boolean).join(' · ') || 'Cargo Invoice';
+
+    const bottom = document.createElement('div');
+    bottom.className = 'history-card-bottom';
+
+    const totalWrap = document.createElement('div');
+    totalWrap.className = 'history-total-wrap';
+
+    const t = v.totals || {};
+    const mainTotal = document.createElement('span');
+    mainTotal.className = 'history-total-main';
+    if (t.hasExchange) {
+      mainTotal.textContent = formatMMK(t.finalMMK || 0);
+      totalWrap.appendChild(mainTotal);
+    } else {
+      mainTotal.textContent = formatTHB(t.finalTHB || 0);
+      totalWrap.appendChild(mainTotal);
+      if (t.doorToDoorMMK > 0) {
+        const subTotal = document.createElement('span');
+        subTotal.className = 'history-total-sub';
+        subTotal.textContent = `+ ${formatMMK(t.doorToDoorMMK)}`;
+        totalWrap.appendChild(subTotal);
+      }
+    }
+
+    const hint = document.createElement('span');
+    hint.className = 'history-open-hint';
+    hint.textContent = 'View & Share →';
+
+    bottom.append(totalWrap, hint);
+    card.append(top, customer, meta, bottom);
+
+    card.addEventListener('click', () => {
+      openVoucherPreview(v, 'history');
+    });
+
+    historyListEl.appendChild(card);
+  });
+}
+
+async function loadOnlineHistory() {
+  historyStatusEl.hidden = false;
+  historyStatusEl.textContent = 'Loading online history...';
+  try {
+    const res = await fetch(SHEETS_API_URL, { method: 'GET' });
+    const json = await res.json();
+    if (json && json.ok && Array.isArray(json.vouchers)) {
+      historyVouchers = json.vouchers;
+      historyLoaded = true;
+      renderHistoryList();
+    } else {
+      historyStatusEl.textContent = 'Could not load history. Tap refresh to retry.';
+    }
+  } catch {
+    historyStatusEl.textContent = 'Offline — connect to internet and tap refresh.';
+  }
+}
+
+async function generateAndShowVoucher() {
+  const totals = computeTotals();
+  const effectiveItems = getEffectiveItems();
+  const finalItems =
+    effectiveItems.length > 0
+      ? effectiveItems
+      : [{ description: 'Cargo Item', qty: 1, rate: 0, kg: 0, mode: 'kg', lineTotal: 0 }];
+
+  const formattedInvoice = formatInvoiceNumber(invoiceNoEl.value);
+  const formattedBatch = formatBatchOrder(batchOrderEl.value);
+
+  const data = {
+    id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: new Date().toISOString(),
+    customerName: customerNameEl.value.trim(),
+    address: customerAddressEl.value.trim(),
+    batchOrder: formattedBatch,
+    invoiceNo: formattedInvoice,
+    submittedDate,
+    dueDate,
+    items: finalItems,
+    notes: paymentNotesEl.value.trim(),
+    signName: signNameEl.value.trim(),
+    totals,
+  };
+
+  await openVoucherPreview(data, 'extras');
+  saveVoucherToSheets(data);
+}
+
 // =========================================================
 // EVENT LISTENERS
 // =========================================================
 tabDetails.addEventListener('click', () => setActiveView('details'));
 tabItems.addEventListener('click', () => setActiveView('items'));
 tabExtras.addEventListener('click', () => setActiveView('extras'));
+tabHistory.addEventListener('click', () => setActiveView('history'));
 nextToItemsBtn.addEventListener('click', () => setActiveView('items'));
 nextToExtrasBtn.addEventListener('click', () => setActiveView('extras'));
-backToExtrasBtn.addEventListener('click', () => setActiveView('extras'));
+backToExtrasBtn.addEventListener('click', () => setActiveView(previewReturnView));
+
+historySearchEl.addEventListener('input', renderHistoryList);
+historyRefreshBtn.addEventListener('click', () => {
+  loadOnlineHistory();
+  showToast('Refreshing history...');
+});
 
 submittedDateBtn.addEventListener('click', () => openCalendar('submitted'));
 dueDateBtn.addEventListener('click', () => openCalendar('due'));
@@ -758,9 +953,9 @@ shareBtn.addEventListener('click', async () => {
     try {
       await navigator.share({
         files: [file],
-        title: `SK Cargo Invoice ${formatInvoiceNumber(invoiceNoEl.value)}`.trim(),
-        text: customerNameEl.value.trim()
-          ? `SK Cargo Invoice for ${customerNameEl.value.trim()}`
+        title: `SK Cargo Invoice ${latestShareMeta.invoiceNo}`.trim(),
+        text: latestShareMeta.customerName
+          ? `SK Cargo Invoice for ${latestShareMeta.customerName}`
           : 'SK Cargo Invoice Voucher',
       });
       return;

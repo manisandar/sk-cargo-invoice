@@ -1,12 +1,14 @@
-const CACHE_NAME = 'sk-cargo-invoice-v6';
+const CACHE_NAME = 'sk-cargo-invoice-v8';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './voucher-renderer.js',
+  './default-signature-data.js',
   './manifest.webmanifest',
   './assets/sk-cargo-logo.png',
+  './assets/default-signature.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

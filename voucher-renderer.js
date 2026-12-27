@@ -1,3 +1,5 @@
+import { DEFAULT_SIGNATURE_DATA_URL } from './default-signature-data.js';
+
 /**
  * High-DPI Canvas Voucher Renderer for SK Cargo Invoice Voucher.
  * - Line items & Subtotal are always in THB (฿).
@@ -26,17 +28,30 @@ const FONT_SANS = '"Inter", "Noto Sans Myanmar", -apple-system, BlinkMacSystemFo
 const FONT_MYANMAR = '"Noto Sans Myanmar", "Inter", sans-serif';
 
 let cachedLogo = null;
+let cachedSignature = null;
+
+function loadImage(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
 
 function loadLogoImage(src = './assets/sk-cargo-logo.png') {
   if (cachedLogo) return Promise.resolve(cachedLogo);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      cachedLogo = img;
-      resolve(img);
-    };
-    img.onerror = () => resolve(null);
-    img.src = src;
+  return loadImage(src).then((img) => {
+    cachedLogo = img;
+    return img;
+  });
+}
+
+function loadSignatureImage(src = DEFAULT_SIGNATURE_DATA_URL) {
+  if (cachedSignature) return Promise.resolve(cachedSignature);
+  return loadImage(src).then((img) => {
+    cachedSignature = img;
+    return img;
   });
 }
 
@@ -144,7 +159,10 @@ export async function renderVoucherToCanvas(canvas, data) {
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
-  const logo = await loadLogoImage();
+  const [logo, defaultSignature] = await Promise.all([
+    loadLogoImage(),
+    loadSignatureImage(),
+  ]);
 
   const W = 1200;
   const PAD = 54;
@@ -518,6 +536,15 @@ export async function renderVoucherToCanvas(canvas, data) {
     ctx.font = `700 24px ${FONT_SANS}`;
     ctx.fillStyle = NAVY_DARK;
     ctx.fillText(data.signName.trim(), signX + 90 + (signW - 114) / 2, signLineY - 6, signW - 120);
+  } else if (defaultSignature) {
+    const slotW = signW - 118;
+    const maxH = 122;
+    const scale = Math.min(slotW / defaultSignature.width, maxH / defaultSignature.height);
+    const drawW = defaultSignature.width * scale;
+    const drawH = defaultSignature.height * scale;
+    const drawX = signX + 88 + (slotW - drawW) / 2;
+    const drawY = signLineY + 24 - drawH;
+    ctx.drawImage(defaultSignature, drawX, drawY, drawW, drawH);
   }
 
   ctx.strokeStyle = '#94a3b8';
